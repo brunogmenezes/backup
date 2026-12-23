@@ -167,7 +167,7 @@ export const GreTunnelsPage: React.FC = () => {
             required
             value={remotePublicIp}
             onChange={(e) => setRemotePublicIp(e.target.value)}
-            placeholder="IP Público Remoto (MikroTik)"
+            placeholder="IP Público Remoto"
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
           />
           <input

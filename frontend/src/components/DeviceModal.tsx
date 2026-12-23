@@ -544,7 +544,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">
-                      IP Público Cliente/MikroTik (remote)
+                      IP Público Remoto (remote)
                     </label>
                     <input
                       type="text"
@@ -585,7 +585,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">
-                      IP do Túnel no MikroTik (auto-calculado)
+                      IP do Túnel no Lado Remoto (auto-calculado)
                     </label>
                     <input
                       type="text"
