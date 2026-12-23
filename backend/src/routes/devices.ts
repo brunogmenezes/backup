@@ -250,12 +250,30 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
   let greVpsProvisioned = Boolean(existing.gre_vps_provisioned);
   let vpsMessage: string | undefined;
 
+  const oldInterfaceName = String(existing.gre_interface_name || '').trim().toLowerCase();
+  const interfaceRenamed = Boolean(oldInterfaceName && oldInterfaceName !== greInterfaceName);
+  const greDisabled = Boolean(existing.has_gre_vpn) && !data.hasGreVpn;
+
+  // If GRE was disabled or interface was renamed, tear down the old NetSolutions-managed tunnel first
+  if (
+    env.vpsGre.enabled &&
+    oldInterfaceName &&
+    (greDisabled || interfaceRenamed) &&
+    !isManualInterfaceInMainFile(oldInterfaceName)
+  ) {
+    try {
+      await removeVpsGreTunnel(oldInterfaceName);
+    } catch {
+      // Old tunnel file may not exist or wasn't managed by NetSolutions
+    }
+  }
+
   const hasCompleteGreSpec = Boolean(
     data.hasGreVpn && greInterfaceName && greRemoteIp && greVpsTunnelIp
   );
   const greChanged =
     !existing.gre_vps_provisioned ||
-    greInterfaceName !== String(existing.gre_interface_name || '') ||
+    greInterfaceName !== oldInterfaceName ||
     greRemoteIp !== String(existing.gre_remote_ip || '') ||
     greVpsIp !== String(existing.gre_vps_ip || '') ||
     greVpsTunnelIp !== String(existing.gre_vps_tunnel_ip || '') ||

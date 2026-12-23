@@ -393,35 +393,40 @@ export async function provisionVpsGreTunnel(spec: GreTunnelSpec): Promise<{
     timeout: 15000,
   };
 
-  // If already exists, bring it down cleanly first
-  if (fs.existsSync(filePath)) {
-    try {
-      await execFileAsync('ifdown', [interfaceName], execOpts);
-    } catch {
-      // interface might already be down
-    }
-    try {
-      await execFileAsync('ip', ['tunnel', 'del', interfaceName], execOpts);
-    } catch {
-      // already deleted
-    }
+  // Always bring down any existing tunnel cleanly (even if previously configured or partially up)
+  try {
+    await execFileAsync('ifdown', ['--force', interfaceName], execOpts);
+  } catch {
+    // interface might not be in ifstate yet
+  }
+  try {
+    await execFileAsync('ip', ['link', 'set', 'dev', interfaceName, 'down'], execOpts);
+  } catch {
+    // ignore if already down or absent
+  }
+  try {
+    await execFileAsync('ip', ['tunnel', 'del', interfaceName], execOpts);
+  } catch {
+    // ignore if already deleted
   }
 
   fs.writeFileSync(filePath, configText, { encoding: 'utf8', mode: 0o644 });
 
   try {
-    const { stdout, stderr } = await execFileAsync('ifup', [interfaceName], execOpts);
+    const { stdout, stderr } = await execFileAsync('ifup', ['--force', interfaceName], execOpts);
+    // Double-check kernel interface actually came up
+    await execFileAsync('ip', ['link', 'show', interfaceName], execOpts);
     return {
       applied: true,
       filePath,
       interfaceName,
       configText,
-      output: (stdout || stderr || `Interface ${interfaceName} ativada com sucesso na VPS!`).trim(),
+      output: (stdout || stderr || `Interface ${interfaceName} recriada e ativada com sucesso na VPS!`).trim(),
     };
   } catch (err) {
     const error = err as { stderr?: string; stdout?: string; message: string };
     throw new Error(
-      `Arquivo ${filePath} salvo, mas "ifup ${interfaceName}" falhou: ${error.stderr || error.stdout || error.message}`
+      `Arquivo ${filePath} salvo, mas "ifup --force ${interfaceName}" falhou: ${error.stderr || error.stdout || error.message}`
     );
   }
 }
@@ -453,9 +458,14 @@ export async function removeVpsGreTunnel(rawInterfaceName: string): Promise<{
   };
 
   try {
-    await execFileAsync('ifdown', [interfaceName], execOpts);
+    await execFileAsync('ifdown', ['--force', interfaceName], execOpts);
   } catch {
     // ignore if already down
+  }
+  try {
+    await execFileAsync('ip', ['link', 'set', 'dev', interfaceName, 'down'], execOpts);
+  } catch {
+    // ignore
   }
   try {
     await execFileAsync('ip', ['tunnel', 'del', interfaceName], execOpts);
