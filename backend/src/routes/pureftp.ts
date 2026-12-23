@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db/connection';
 import { requireAuth } from '../middleware/auth';
+import { encryptSecret } from '../utils/crypto';
 import {
   deletePureFtpUser,
   getPureFtpConfigSummary,
@@ -39,7 +40,8 @@ pureFtpRouter.get('/status', async (_req: Request, res: Response) => {
 pureFtpRouter.get('/users', async (_req: Request, res: Response) => {
   try {
     const users = await listPureFtpUsers();
-    res.json(users);
+    // Never expose raw password in the general users listing
+    res.json(users.map(({ cleartextPassword: _omit, ...rest }) => rest));
   } catch (err) {
     res.status(502).json({
       error: `Erro ao consultar usuários no Pure-FTPd MySQL: ${(err as Error).message}`,
@@ -103,6 +105,15 @@ pureFtpRouter.post('/import-companies', async (_req: Request, res: Response) => 
         .first();
 
       if (existing) {
+        // If cleartext mode and company has no saved FTP password yet, sync it cleanly
+        if (!existing.ftp_password_enc && u.cleartextPassword) {
+          await db('companies')
+            .where({ id: existing.id })
+            .update({
+              ftp_password_enc: encryptSecret(u.cleartextPassword),
+              updated_at: db.fn.now(),
+            });
+        }
         skipped++;
         continue;
       }
@@ -121,6 +132,9 @@ pureFtpRouter.post('/import-companies', async (_req: Request, res: Response) => 
         name: displayName,
         slug,
         ftp_username: u.username,
+        ftp_password_enc: u.cleartextPassword
+          ? encryptSecret(u.cleartextPassword)
+          : null,
         ftp_directory: u.directory,
         ftp_synced: u.source === 'mysql',
         notes: 'Importado automaticamente da tabela pureftpd.ftpd',

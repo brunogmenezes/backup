@@ -49,6 +49,7 @@ export interface PureFtpUserRecord {
   gid: string;
   directory: string;
   comment?: string;
+  cleartextPassword?: string;
   source: 'mysql' | 'local';
 }
 
@@ -135,9 +136,11 @@ export async function listPureFtpUsers(): Promise<PureFtpUserRecord[]> {
   const cGid = sanitizeIdentifier(env.pureFtp.colGid);
   const cDir = sanitizeIdentifier(env.pureFtp.colDir);
   const cComment = sanitizeIdentifier(env.pureFtp.colComment);
+  const cPass = sanitizeIdentifier(env.pureFtp.colPassword);
+  const includePass = env.pureFtp.crypt === 'cleartext';
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT ${cUser} AS username, ${cStatus} AS status, ${cUid} AS uid, ${cGid} AS gid, ${cDir} AS directory, ${cComment} AS comment FROM ${table} ORDER BY ${cUser} ASC`
+    `SELECT ${cUser} AS username, ${cStatus} AS status, ${cUid} AS uid, ${cGid} AS gid, ${cDir} AS directory, ${cComment} AS comment${includePass ? `, ${cPass} AS password` : ''} FROM ${table} ORDER BY ${cUser} ASC`
   );
 
   return rows.map((r) => ({
@@ -147,6 +150,7 @@ export async function listPureFtpUsers(): Promise<PureFtpUserRecord[]> {
     gid: String(r.gid),
     directory: String(r.directory),
     comment: r.comment ? String(r.comment) : '',
+    ...(includePass && r.password ? { cleartextPassword: String(r.password) } : {}),
     source: 'mysql',
   }));
 }
