@@ -7,6 +7,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { CompaniesPage } from './pages/CompaniesPage';
 import { CompanyDetailPage } from './pages/CompanyDetailPage';
 import { PureFtpPage } from './pages/PureFtpPage';
+import { GreTunnelsPage } from './pages/GreTunnelsPage';
 import { SecurityPage } from './pages/SecurityPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -41,6 +42,7 @@ export function App() {
             <Route index element={<DashboardPage />} />
             <Route path="companies" element={<CompaniesPage />} />
             <Route path="companies/:id" element={<CompanyDetailPage />} />
+            <Route path="gre" element={<GreTunnelsPage />} />
             <Route path="pureftp" element={<PureFtpPage />} />
             <Route path="security" element={<SecurityPage />} />
           </Route>

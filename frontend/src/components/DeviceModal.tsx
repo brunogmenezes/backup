@@ -40,8 +40,12 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
   const [routerOsVersion, setRouterOsVersion] = useState<'v6' | 'v7'>('v7');
   const [hasGreVpn, setHasGreVpn] = useState(false);
   const [greRemoteIp, setGreRemoteIp] = useState('');
+  const [greVpsIp, setGreVpsIp] = useState('45.224.128.87');
+  const [greVpsTunnelIp, setGreVpsTunnelIp] = useState('');
   const [greTunnelIp, setGreTunnelIp] = useState('');
   const [greInterfaceName, setGreInterfaceName] = useState('');
+  const [greRoutes, setGreRoutes] = useState('');
+  const [provisionGreOnVps, setProvisionGreOnVps] = useState(false);
   const [snmpCommunity, setSnmpCommunity] = useState('');
   const [winboxPort, setWinboxPort] = useState(8291);
   const [sshPort, setSshPort] = useState(22);
@@ -64,8 +68,12 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
       setRouterOsVersion(device.routerOsVersion === 'v6' ? 'v6' : 'v7');
       setHasGreVpn(Boolean(device.hasGreVpn));
       setGreRemoteIp(device.greRemoteIp || '');
+      setGreVpsIp(device.greVpsIp || '45.224.128.87');
+      setGreVpsTunnelIp(device.greVpsTunnelIp || '');
       setGreTunnelIp(device.greTunnelIp || '');
       setGreInterfaceName(device.greInterfaceName || '');
+      setGreRoutes(device.greRoutes || '');
+      setProvisionGreOnVps(false);
       setSnmpCommunity(device.snmpCommunity || '');
       setWinboxPort(device.winboxPort || 8291);
       setSshPort(device.sshPort || 22);
@@ -83,8 +91,12 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
       setRouterOsVersion('v7');
       setHasGreVpn(false);
       setGreRemoteIp('');
+      setGreVpsIp('45.224.128.87');
+      setGreVpsTunnelIp('');
       setGreTunnelIp('');
       setGreInterfaceName('');
+      setGreRoutes('');
+      setProvisionGreOnVps(false);
       setSnmpCommunity('consultoria-ro');
       setWinboxPort(8291);
       setSshPort(22);
@@ -111,8 +123,12 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
         routerOsVersion,
         hasGreVpn,
         greRemoteIp: hasGreVpn ? greRemoteIp : '',
+        greVpsIp: hasGreVpn ? greVpsIp : '',
+        greVpsTunnelIp: hasGreVpn ? greVpsTunnelIp : '',
         greTunnelIp: hasGreVpn ? greTunnelIp : '',
         greInterfaceName: hasGreVpn ? greInterfaceName : '',
+        greRoutes: hasGreVpn ? greRoutes : '',
+        provisionGreOnVps: hasGreVpn && provisionGreOnVps,
         snmpCommunity,
         winboxPort: Number(winboxPort) || 8291,
         sshPort: Number(sshPort) || 22,
@@ -347,43 +363,114 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
             </div>
 
             {hasGreVpn && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">
+                      Nome Interface GRE (máx. 15 chars)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={15}
+                      value={greInterfaceName}
+                      onChange={(e) => setGreInterfaceName(e.target.value.toLowerCase())}
+                      placeholder="Ex: bjnet04"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">
+                      IP Público VPS (local)
+                    </label>
+                    <input
+                      type="text"
+                      value={greVpsIp}
+                      onChange={(e) => setGreVpsIp(e.target.value)}
+                      placeholder="45.224.128.87"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">
+                      IP Público Cliente/MikroTik (remote)
+                    </label>
+                    <input
+                      type="text"
+                      value={greRemoteIp}
+                      onChange={(e) => setGreRemoteIp(e.target.value)}
+                      placeholder="170.239.140.255"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">
+                      IP do Túnel na VPS (CIDR /30 ou /31)
+                    </label>
+                    <input
+                      type="text"
+                      value={greVpsTunnelIp}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setGreVpsTunnelIp(val);
+                        const m = val.trim().match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(30|31)$/);
+                        if (m) {
+                          const d = Number(m[4]);
+                          const p = Number(m[5]);
+                          let peer = '';
+                          if (p === 30 && d % 4 === 1) peer = `${m[1]}.${m[2]}.${m[3]}.${d + 1}/30`;
+                          else if (p === 30 && d % 4 === 2) peer = `${m[1]}.${m[2]}.${m[3]}.${d - 1}/30`;
+                          else if (p === 31 && d % 2 === 0) peer = `${m[1]}.${m[2]}.${m[3]}.${d + 1}/31`;
+                          else if (p === 31 && d % 2 === 1) peer = `${m[1]}.${m[2]}.${m[3]}.${d - 1}/31`;
+                          if (peer) setGreTunnelIp(peer);
+                        }
+                      }}
+                      placeholder="Ex: 172.16.196.1/30 ou 172.16.201.0/31"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">
+                      IP do Túnel no MikroTik (auto-calculado)
+                    </label>
+                    <input
+                      type="text"
+                      value={greTunnelIp}
+                      onChange={(e) => setGreTunnelIp(e.target.value)}
+                      placeholder="Ex: 172.16.196.2/30 ou 172.16.201.1/31"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <label className="mb-1 block text-xs text-slate-400">
-                    IP Remoto GRE (VPS/Matriz)
+                    Rotas adicionais na VPS (opcional, 1 por linha — ex: 172.16.101.0/29 ou 172.16.10.2/32 via 172.16.201.1)
                   </label>
-                  <input
-                    type="text"
-                    value={greRemoteIp}
-                    onChange={(e) => setGreRemoteIp(e.target.value)}
-                    placeholder="200.x.x.x"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                  <textarea
+                    rows={2}
+                    value={greRoutes}
+                    onChange={(e) => setGreRoutes(e.target.value)}
+                    placeholder="172.16.101.0/29"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">
-                    IP do Túnel (CIDR)
-                  </label>
+
+                <label className="flex items-center gap-2.5 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3 py-2.5 text-xs text-cyan-200 cursor-pointer">
                   <input
-                    type="text"
-                    value={greTunnelIp}
-                    onChange={(e) => setGreTunnelIp(e.target.value)}
-                    placeholder="172.31.255.2/30"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                    type="checkbox"
+                    checked={provisionGreOnVps}
+                    onChange={(e) => setProvisionGreOnVps(e.target.checked)}
+                    className="rounded border-slate-600 bg-slate-900 text-cyan-500 focus:ring-cyan-500"
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">
-                    Nome Interface GRE
-                  </label>
-                  <input
-                    type="text"
-                    value={greInterfaceName}
-                    onChange={(e) => setGreInterfaceName(e.target.value)}
-                    placeholder="gre-consultoria"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
+                  <span>
+                    <strong>Subir túnel GRE na VPS automaticamente ao salvar</strong> (grava em{' '}
+                    <code className="text-cyan-300">/etc/network/interfaces.d/</code> e executa{' '}
+                    <code className="text-cyan-300">ifup</code>)
+                  </span>
+                </label>
               </div>
             )}
           </div>

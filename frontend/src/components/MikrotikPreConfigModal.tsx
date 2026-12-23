@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Copy, Check, Download, Terminal, RefreshCw } from 'lucide-react';
+import { X, Copy, Check, Download, Terminal, RefreshCw, Server } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { Company, Device } from '../types';
 
@@ -37,6 +37,12 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
 
   const [script, setScript] = useState('');
   const [fileName, setFileName] = useState('preconfig.rsc');
+  const [vpsConfig, setVpsConfig] = useState('');
+  const [vpsConfigError, setVpsConfigError] = useState('');
+  const [vpsManageEnabled, setVpsManageEnabled] = useState(false);
+  const [activePreview, setActivePreview] = useState<'mikrotik' | 'vps'>('mikrotik');
+  const [provisioningVps, setProvisioningVps] = useState(false);
+  const [vpsFeedback, setVpsFeedback] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -55,7 +61,13 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     if (!device) return;
     setLoading(true);
     try {
-      const res = await apiFetch<{ script: string; fileName: string }>(
+      const res = await apiFetch<{
+        script: string;
+        fileName: string;
+        vpsInterfacesConfig?: string;
+        vpsInterfacesError?: string;
+        vpsGreManageEnabled?: boolean;
+      }>(
         `/devices/${device.id}/mikrotik-preconfig`,
         {
           method: 'POST',
@@ -80,6 +92,9 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
       );
       setScript(res.script);
       setFileName(res.fileName);
+      setVpsConfig(res.vpsInterfacesConfig || '');
+      setVpsConfigError(res.vpsInterfacesError || '');
+      setVpsManageEnabled(Boolean(res.vpsGreManageEnabled));
     } catch (err) {
       setScript(`# Erro ao gerar script: ${(err as Error).message}`);
     } finally {
@@ -115,9 +130,26 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   if (!open || !device) return null;
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(script);
+    await navigator.clipboard.writeText(activePreview === 'vps' ? vpsConfig : script);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleProvisionOnVps = async () => {
+    if (!device) return;
+    setProvisioningVps(true);
+    setVpsFeedback('');
+    try {
+      const res = await apiFetch<{ applied: boolean; filePath: string; output: string }>(
+        `/devices/${device.id}/gre/provision-vps`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      setVpsFeedback(res.applied ? `✅ ${res.output} (${res.filePath})` : res.output);
+    } catch (err) {
+      setVpsFeedback(`❌ ${(err as Error).message}`);
+    } finally {
+      setProvisioningVps(false);
+    }
   };
 
   const handleDownload = () => {
@@ -322,10 +354,41 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
 
           {/* Right Script Preview */}
           <div className="lg:col-span-8 flex flex-col p-5">
+            {includeGreVpn && (
+              <div className="mb-3 flex items-center gap-2 border-b border-slate-800 pb-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActivePreview('mikrotik')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    activePreview === 'mikrotik'
+                      ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                  Lado MikroTik (.rsc)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePreview('vps')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    activePreview === 'vps'
+                      ? 'bg-cyan-600/20 text-cyan-300 border border-cyan-500/40'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Server className="h-3.5 w-3.5" />
+                  Lado VPS (GRE Debian)
+                </button>
+              </div>
+            )}
+
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="rounded bg-slate-800 px-2.5 py-1 text-xs font-mono text-emerald-400 border border-slate-700">
-                  {fileName}
+                  {activePreview === 'vps'
+                    ? `/etc/network/interfaces.d/netsolutions-gre-${device.greInterfaceName || 'tunnel'}`
+                    : fileName}
                 </span>
                 {loading && (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin text-slate-400" />
@@ -345,27 +408,67 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      Copiar Script
+                      Copiar
                     </>
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Baixar .rsc
-                </button>
+                {activePreview === 'mikrotik' ? (
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Baixar .rsc
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleProvisionOnVps}
+                    disabled={provisioningVps || Boolean(vpsConfigError)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Server className="h-3.5 w-3.5" />
+                    {provisioningVps ? 'Aplicando na VPS...' : 'Subir Túnel na VPS Agora (ifup)'}
+                  </button>
+                )}
               </div>
             </div>
 
-            <pre className="flex-1 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-emerald-300 max-h-[58vh]">
-              {script}
-            </pre>
-            <p className="mt-2.5 text-[11px] text-slate-400">
-              Dica: No Winbox, abra <span className="font-mono text-slate-300">New Terminal</span> e cole o script acima, ou envie o arquivo <span className="font-mono text-slate-300">.rsc</span> em Files e execute <span className="font-mono text-slate-300">/import file-name={fileName}</span>.
-            </p>
+            {vpsFeedback && activePreview === 'vps' && (
+              <div className="mb-3 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3.5 py-2 text-xs text-cyan-200">
+                {vpsFeedback}
+              </div>
+            )}
+
+            {activePreview === 'vps' ? (
+              vpsConfigError ? (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
+                  <p className="font-semibold mb-1">Complete os dados GRE no dispositivo para gerar a configuração da VPS:</p>
+                  <p>{vpsConfigError}</p>
+                </div>
+              ) : (
+                <>
+                  <pre className="flex-1 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-cyan-300 max-h-[54vh]">
+                    {vpsConfig}
+                  </pre>
+                  <p className="mt-2.5 text-[11px] text-slate-400">
+                    {vpsManageEnabled
+                      ? 'Gerenciamento automático ativo: clique em "Subir Túnel na VPS Agora" para gravar em /etc/network/interfaces.d/ e executar ifup automaticamente.'
+                      : 'Para aplicar automaticamente pelo botão acima, adicione VPS_GRE_MANAGE_ENABLED=true no .env da VPS e reinicie o PM2.'}
+                  </p>
+                </>
+              )
+            ) : (
+              <>
+                <pre className="flex-1 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-emerald-300 max-h-[58vh]">
+                  {script}
+                </pre>
+                <p className="mt-2.5 text-[11px] text-slate-400">
+                  Dica: No Winbox, abra <span className="font-mono text-slate-300">New Terminal</span> e cole o script acima, ou envie o arquivo <span className="font-mono text-slate-300">.rsc</span> em Files e execute <span className="font-mono text-slate-300">/import file-name={fileName}</span>.
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>

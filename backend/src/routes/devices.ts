@@ -5,6 +5,12 @@ import { env } from '../config/env';
 import { requireAuth } from '../middleware/auth';
 import { decryptSecret, encryptSecret } from '../utils/crypto';
 import { generateMikrotikPreConfig } from '../services/mikrotikGenerator';
+import {
+  buildDebianInterfacesBlock,
+  computePeerTunnelIp,
+  provisionVpsGreTunnel,
+  removeVpsGreTunnel,
+} from '../services/vpsGreService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -17,8 +23,12 @@ const deviceSchema = z.object({
   password: z.string().min(1, 'Senha de acesso é obrigatória'),
   hasGreVpn: z.boolean().default(false),
   greRemoteIp: z.string().optional().default(''),
+  greVpsIp: z.string().optional().default(''),
+  greVpsTunnelIp: z.string().optional().default(''),
   greTunnelIp: z.string().optional().default(''),
   greInterfaceName: z.string().optional().default(''),
+  greRoutes: z.string().optional().default(''),
+  provisionGreOnVps: z.boolean().optional().default(false),
   snmpCommunity: z.string().optional().default(''),
   brand: z.string().min(1, 'Marca é obrigatória').default('MikroTik'),
   model: z.string().optional().default(''),
@@ -45,8 +55,12 @@ function serializeDevice(d: Record<string, unknown>) {
     password: decryptSecret(d.password_enc as string | null),
     hasGreVpn: Boolean(d.has_gre_vpn),
     greRemoteIp: String(d.gre_remote_ip || ''),
+    greVpsIp: String(d.gre_vps_ip || env.vpsGre.publicIp),
+    greVpsTunnelIp: String(d.gre_vps_tunnel_ip || ''),
     greTunnelIp: String(d.gre_tunnel_ip || ''),
     greInterfaceName: String(d.gre_interface_name || ''),
+    greRoutes: String(d.gre_routes || ''),
+    greVpsProvisioned: Boolean(d.gre_vps_provisioned),
     snmpCommunity: String(d.snmp_community || ''),
     brand: String(d.brand || 'MikroTik'),
     model: String(d.model || ''),
@@ -79,6 +93,37 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
     return;
   }
 
+  const greVpsIp = data.greVpsIp.trim() || env.vpsGre.publicIp;
+  const greVpsTunnelIp = data.greVpsTunnelIp.trim();
+  const greTunnelIp =
+    data.greTunnelIp.trim() || (greVpsTunnelIp ? computePeerTunnelIp(greVpsTunnelIp) : '');
+  const greInterfaceName = data.greInterfaceName.trim().toLowerCase();
+  const greRemoteIp = data.greRemoteIp.trim();
+  const greRoutes = data.greRoutes.trim();
+
+  let greVpsProvisioned = false;
+  let vpsMessage: string | undefined;
+
+  if (data.hasGreVpn && data.provisionGreOnVps) {
+    try {
+      const prov = await provisionVpsGreTunnel({
+        interfaceName: greInterfaceName,
+        vpsPublicIp: greVpsIp,
+        remotePublicIp: greRemoteIp,
+        vpsTunnelIp: greVpsTunnelIp,
+        mikrotikTunnelIp: greTunnelIp,
+        routes: greRoutes,
+        companyName: company.name,
+        deviceName: data.name.trim(),
+      });
+      greVpsProvisioned = prov.applied;
+      vpsMessage = prov.output;
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+  }
+
   const [insertedId] = await db('devices').insert({
     company_id: data.companyId,
     name: data.name.trim(),
@@ -86,9 +131,13 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
     username: data.username.trim(),
     password_enc: encryptSecret(data.password),
     has_gre_vpn: data.hasGreVpn,
-    gre_remote_ip: data.greRemoteIp.trim() || null,
-    gre_tunnel_ip: data.greTunnelIp.trim() || null,
-    gre_interface_name: data.greInterfaceName.trim() || null,
+    gre_remote_ip: greRemoteIp || null,
+    gre_vps_ip: data.hasGreVpn ? greVpsIp : null,
+    gre_vps_tunnel_ip: greVpsTunnelIp || null,
+    gre_tunnel_ip: greTunnelIp || null,
+    gre_interface_name: greInterfaceName || null,
+    gre_routes: greRoutes || null,
+    gre_vps_provisioned: greVpsProvisioned,
     snmp_community: data.snmpCommunity.trim() || null,
     brand: data.brand.trim(),
     model: data.model.trim(),
@@ -106,7 +155,7 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
   });
 
   const created = await db('devices').where({ id: insertedId }).first();
-  res.status(201).json(serializeDevice(created));
+  res.status(201).json({ ...serializeDevice(created), vpsMessage });
 });
 
 // PUT /api/devices/:id
@@ -124,15 +173,51 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
     return;
   }
 
+  const company = await db('companies').where({ id: existing.company_id }).first();
   const data = parsed.data;
+  const greVpsIp = data.greVpsIp.trim() || existing.gre_vps_ip || env.vpsGre.publicIp;
+  const greVpsTunnelIp = data.greVpsTunnelIp.trim();
+  const greTunnelIp =
+    data.greTunnelIp.trim() || (greVpsTunnelIp ? computePeerTunnelIp(greVpsTunnelIp) : '');
+  const greInterfaceName = data.greInterfaceName.trim().toLowerCase();
+  const greRemoteIp = data.greRemoteIp.trim();
+  const greRoutes = data.greRoutes.trim();
+
+  let greVpsProvisioned = Boolean(existing.gre_vps_provisioned);
+  let vpsMessage: string | undefined;
+
+  if (data.hasGreVpn && data.provisionGreOnVps) {
+    try {
+      const prov = await provisionVpsGreTunnel({
+        interfaceName: greInterfaceName,
+        vpsPublicIp: greVpsIp,
+        remotePublicIp: greRemoteIp,
+        vpsTunnelIp: greVpsTunnelIp,
+        mikrotikTunnelIp: greTunnelIp,
+        routes: greRoutes,
+        companyName: company?.name,
+        deviceName: data.name.trim(),
+      });
+      greVpsProvisioned = prov.applied;
+      vpsMessage = prov.output;
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+  }
+
   const updatePayload: Record<string, unknown> = {
     name: data.name.trim(),
     ip_address: data.ipAddress.trim(),
     username: data.username.trim(),
     has_gre_vpn: data.hasGreVpn,
-    gre_remote_ip: data.greRemoteIp.trim() || null,
-    gre_tunnel_ip: data.greTunnelIp.trim() || null,
-    gre_interface_name: data.greInterfaceName.trim() || null,
+    gre_remote_ip: greRemoteIp || null,
+    gre_vps_ip: data.hasGreVpn ? greVpsIp : null,
+    gre_vps_tunnel_ip: greVpsTunnelIp || null,
+    gre_tunnel_ip: greTunnelIp || null,
+    gre_interface_name: greInterfaceName || null,
+    gre_routes: greRoutes || null,
+    gre_vps_provisioned: data.hasGreVpn ? greVpsProvisioned : false,
     snmp_community: data.snmpCommunity.trim() || null,
     brand: data.brand.trim(),
     model: data.model.trim(),
@@ -155,7 +240,7 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
 
   await db('devices').where({ id }).update(updatePayload);
   const updated = await db('devices').where({ id }).first();
-  res.json(serializeDevice(updated));
+  res.json({ ...serializeDevice(updated), vpsMessage });
 });
 
 // DELETE /api/devices/:id
@@ -196,6 +281,16 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     decryptSecret(company.ftp_password_enc) ||
     'SENHA_FTP_AQUI';
 
+  const greVpsIp = body.greVpsIp ?? device.gre_vps_ip ?? env.vpsGre.publicIp;
+  const greVpsTunnelIp = body.greVpsTunnelIp ?? device.gre_vps_tunnel_ip ?? '';
+  const greRemoteIp = body.greRemoteIp ?? device.gre_remote_ip ?? '';
+  const greInterfaceName = body.greInterfaceName ?? device.gre_interface_name ?? '';
+  const greRoutes = body.greRoutes ?? device.gre_routes ?? '';
+  const greTunnelIp =
+    body.greTunnelIp ??
+    device.gre_tunnel_ip ??
+    (greVpsTunnelIp ? computePeerTunnelIp(greVpsTunnelIp) : '');
+
   const result = generateMikrotikPreConfig({
     companyName: company.name,
     companySlug: company.slug,
@@ -208,9 +303,12 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     routerOsVersion: body.routerOsVersion === 'v6' ? 'v6' : (device.routeros_version === 'v6' ? 'v6' : 'v7'),
     snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
     hasGreVpn: Boolean(device.has_gre_vpn),
-    greRemoteIp: body.greRemoteIp ?? device.gre_remote_ip ?? '',
-    greTunnelIp: body.greTunnelIp ?? device.gre_tunnel_ip ?? '',
-    greInterfaceName: body.greInterfaceName ?? device.gre_interface_name ?? '',
+    greRemoteIp,
+    greVpsIp,
+    greVpsTunnelIp,
+    greTunnelIp,
+    greInterfaceName,
+    greRoutes,
     winboxPort: Number(body.winboxPort ?? device.winbox_port ?? 8291),
     sshPort: Number(body.sshPort ?? device.ssh_port ?? 22),
     ftpHost: body.ftpHost || env.pureFtp.serverHost,
@@ -235,5 +333,89 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     backupEncryptionPassword: body.backupEncryptionPassword || '',
   });
 
-  res.json(result);
+  let vpsInterfacesConfig = '';
+  let vpsInterfacesError = '';
+  if (body.includeGreVpn ?? Boolean(device.has_gre_vpn)) {
+    try {
+      const built = buildDebianInterfacesBlock({
+        interfaceName: greInterfaceName || `${company.slug.slice(0, 10)}01`,
+        vpsPublicIp: greVpsIp,
+        remotePublicIp: greRemoteIp,
+        vpsTunnelIp: greVpsTunnelIp,
+        mikrotikTunnelIp: greTunnelIp,
+        routes: greRoutes,
+        companyName: company.name,
+        deviceName: device.name,
+      });
+      vpsInterfacesConfig = built.configText;
+    } catch (err) {
+      vpsInterfacesError = (err as Error).message;
+    }
+  }
+
+  res.json({
+    ...result,
+    vpsInterfacesConfig,
+    vpsInterfacesError,
+    vpsGreManageEnabled: env.vpsGre.enabled,
+  });
+});
+
+// POST /api/devices/:id/gre/provision-vps
+devicesRouter.post('/:id/gre/provision-vps', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const device = await db('devices').where({ id }).first();
+  if (!device) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+  const company = await db('companies').where({ id: device.company_id }).first();
+  const body = req.body || {};
+
+  try {
+    const prov = await provisionVpsGreTunnel({
+      interfaceName: body.greInterfaceName ?? device.gre_interface_name ?? '',
+      vpsPublicIp: body.greVpsIp ?? device.gre_vps_ip ?? env.vpsGre.publicIp,
+      remotePublicIp: body.greRemoteIp ?? device.gre_remote_ip ?? '',
+      vpsTunnelIp: body.greVpsTunnelIp ?? device.gre_vps_tunnel_ip ?? '',
+      mikrotikTunnelIp: body.greTunnelIp ?? device.gre_tunnel_ip ?? '',
+      routes: body.greRoutes ?? device.gre_routes ?? '',
+      companyName: company?.name,
+      deviceName: device.name,
+    });
+
+    if (prov.applied) {
+      await db('devices')
+        .where({ id })
+        .update({
+          gre_vps_provisioned: true,
+          gre_interface_name: prov.interfaceName,
+          updated_at: db.fn.now(),
+        });
+    }
+
+    res.json(prov);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+// DELETE /api/devices/:id/gre/provision-vps
+devicesRouter.delete('/:id/gre/provision-vps', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const device = await db('devices').where({ id }).first();
+  if (!device || !device.gre_interface_name) {
+    res.status(404).json({ error: 'Túnel GRE não configurado para este dispositivo.' });
+    return;
+  }
+
+  try {
+    const result = await removeVpsGreTunnel(device.gre_interface_name);
+    await db('devices')
+      .where({ id })
+      .update({ gre_vps_provisioned: false, updated_at: db.fn.now() });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });

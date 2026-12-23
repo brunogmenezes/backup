@@ -65,8 +65,12 @@ export async function runMigrations(): Promise<void> {
       table.text('password_enc').notNullable();
       table.boolean('has_gre_vpn').notNullable().defaultTo(false);
       table.string('gre_remote_ip', 80).nullable();
+      table.string('gre_vps_ip', 80).nullable();
+      table.string('gre_vps_tunnel_ip', 80).nullable();
       table.string('gre_tunnel_ip', 80).nullable();
-      table.string('gre_interface_name', 80).nullable();
+      table.string('gre_interface_name', 32).nullable();
+      table.text('gre_routes').nullable();
+      table.boolean('gre_vps_provisioned').notNullable().defaultTo(false);
       table.string('snmp_community', 120).nullable();
       table.string('brand', 80).notNullable().defaultTo('MikroTik');
       table.string('model', 120).notNullable().defaultTo('');
@@ -82,6 +86,26 @@ export async function runMigrations(): Promise<void> {
       table.timestamp('created_at').defaultTo(db.fn.now());
       table.timestamp('updated_at').defaultTo(db.fn.now());
     });
+  }
+
+  // Incremental column migrations for existing databases (e.g. VPS MariaDB)
+  const deviceExtraColumns: Array<{
+    name: string;
+    add: (table: import('knex').Knex.AlterTableBuilder) => void;
+  }> = [
+    { name: 'gre_vps_ip', add: (t) => t.string('gre_vps_ip', 80).nullable() },
+    { name: 'gre_vps_tunnel_ip', add: (t) => t.string('gre_vps_tunnel_ip', 80).nullable() },
+    { name: 'gre_routes', add: (t) => t.text('gre_routes').nullable() },
+    {
+      name: 'gre_vps_provisioned',
+      add: (t) => t.boolean('gre_vps_provisioned').notNullable().defaultTo(false),
+    },
+  ];
+  for (const col of deviceExtraColumns) {
+    const exists = await db.schema.hasColumn('devices', col.name);
+    if (!exists) {
+      await db.schema.alterTable('devices', col.add);
+    }
   }
 
   // 4. Local Pure-FTPd mirror table (for dev/offline mode or audit)

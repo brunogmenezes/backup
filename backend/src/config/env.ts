@@ -69,4 +69,11 @@ export const env = {
     storagePath: resolvePath(process.env.BACKUP_STORAGE_PATH || './backups_ftp'),
     scanIntervalMinutes: Number(process.env.BACKUP_SCAN_INTERVAL_MINUTES || 15),
   },
+
+  vpsGre: {
+    enabled: (process.env.VPS_GRE_MANAGE_ENABLED ?? 'false').toLowerCase() === 'true',
+    publicIp: process.env.VPS_PUBLIC_IP || process.env.PUREFTP_SERVER_HOST || '45.224.128.87',
+    interfacesFile: process.env.VPS_INTERFACES_FILE || '/etc/network/interfaces',
+    interfacesDir: process.env.VPS_INTERFACES_DIR || '/etc/network/interfaces.d',
+  },
 };

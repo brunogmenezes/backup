@@ -10,6 +10,7 @@ import { dashboardRouter } from './routes/dashboard';
 import { companiesRouter } from './routes/companies';
 import { devicesRouter } from './routes/devices';
 import { pureFtpRouter } from './routes/pureftp';
+import { greRouter } from './routes/gre';
 import { scanBackups } from './services/backupScannerService';
 
 async function bootstrap() {
@@ -47,6 +48,7 @@ async function bootstrap() {
   app.use('/api/companies', companiesRouter);
   app.use('/api/devices', devicesRouter);
   app.use('/api/pureftp', pureFtpRouter);
+  app.use('/api/gre', greRouter);
 
   // Serve built frontend in production (single container / PM2 VPS deploy)
   const frontendDist = path.resolve(__dirname, '../../frontend/dist');

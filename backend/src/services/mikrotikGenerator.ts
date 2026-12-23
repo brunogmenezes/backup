@@ -10,9 +10,12 @@ export interface MikrotikPreConfigOptions {
   routerOsVersion: 'v6' | 'v7';
   snmpCommunity: string;
   hasGreVpn: boolean;
-  greRemoteIp: string;
-  greTunnelIp: string;
+  greRemoteIp: string; // IP público do cliente/MikroTik (remote visto pela VPS)
+  greVpsIp: string; // IP público da VPS (ex: 45.224.128.87)
+  greVpsTunnelIp: string; // IP do túnel na VPS (ex: 172.16.196.1/30)
+  greTunnelIp: string; // IP do túnel no MikroTik (ex: 172.16.196.2/30)
   greInterfaceName: string;
+  greRoutes?: string;
   winboxPort: number;
   sshPort: number;
   ftpHost: string;
@@ -122,22 +125,25 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
     lines.push('');
   }
 
-  // 4. Túnel VPN GRE
+  // 4. Túnel VPN GRE (Lado MikroTik apontando para a VPS)
   if (opts.includeGreVpn) {
     const greName = opts.greInterfaceName || `gre-${sanitizeFileToken(opts.companySlug)}`;
-    const remoteIp = opts.greRemoteIp || 'SEU_IP_REMOTO_GRE';
-    const tunnelIp = opts.greTunnelIp || '172.31.255.2/30';
+    const vpsPublicIp = opts.greVpsIp || '45.224.128.87';
+    const mikrotikPublicIp = opts.greRemoteIp || '';
+    const tunnelIp = opts.greTunnelIp || '172.16.196.2/30';
+    const localAddrPart = mikrotikPublicIp ? ` local-address=${mikrotikPublicIp}` : '';
     lines.push('# ----------------------------------------------------------------------------');
-    lines.push('# 4. TÚNEL VPN GRE');
+    lines.push('# 4. TÚNEL VPN GRE (CONEXÃO COM A VPS)');
     lines.push('# ----------------------------------------------------------------------------');
+    lines.push(`/interface gre remove [find name="${escapeMikrotikString(greName)}"]`);
     lines.push(
-      `/interface gre add name="${escapeMikrotikString(greName)}" remote-address=${remoteIp} keepalive=10s,10 allow-fast-path=no comment="VPN GRE - ${escapeMikrotikString(opts.companyName)}"`
+      `/interface gre add name="${escapeMikrotikString(greName)}" remote-address=${vpsPublicIp}${localAddrPart} keepalive=10s,10 allow-fast-path=no comment="VPN GRE VPS - ${escapeMikrotikString(opts.companyName)}"`
     );
     lines.push(
-      `/ip address add address=${tunnelIp} interface="${escapeMikrotikString(greName)}" comment="IP Túnel GRE"`
+      `/ip address add address=${tunnelIp} interface="${escapeMikrotikString(greName)}" comment="IP Túnel GRE VPS"`
     );
     lines.push(
-      `/ip firewall filter add chain=input protocol=gre src-address=${remoteIp} action=accept place-before=0 comment="Permitir GRE Consultoria"`
+      `/ip firewall filter add chain=input protocol=gre src-address=${vpsPublicIp} action=accept place-before=0 comment="Permitir GRE NetSolutions VPS"`
     );
     lines.push('');
   }

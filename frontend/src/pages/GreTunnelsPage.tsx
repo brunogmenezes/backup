@@ -1,0 +1,291 @@
+import React, { useEffect, useState } from 'react';
+import { Network, RefreshCw, Plus, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { apiFetch } from '../api/client';
+import { ParsedVpsTunnel } from '../types';
+
+interface GreListResponse {
+  manageEnabled: boolean;
+  vpsPublicIp: string;
+  interfacesDir: string;
+  tunnels: ParsedVpsTunnel[];
+}
+
+export const GreTunnelsPage: React.FC = () => {
+  const [data, setData] = useState<GreListResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState('');
+
+  // Quick create standalone tunnel form
+  const [interfaceName, setInterfaceName] = useState('');
+  const [remotePublicIp, setRemotePublicIp] = useState('');
+  const [vpsTunnelIp, setVpsTunnelIp] = useState('');
+  const [routes, setRoutes] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const loadTunnels = async () => {
+    setLoading(true);
+    try {
+      const res = await apiFetch<GreListResponse>('/gre/tunnels');
+      setData(res);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTunnels();
+  }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback('');
+    try {
+      const res = await apiFetch<{ applied: boolean; filePath: string; output: string }>(
+        '/gre/tunnels',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            interfaceName,
+            vpsPublicIp: data?.vpsPublicIp || '45.224.128.87',
+            remotePublicIp,
+            vpsTunnelIp,
+            routes,
+            companyName,
+          }),
+        }
+      );
+      setFeedback(res.applied ? `✅ ${res.output} (${res.filePath})` : res.output);
+      if (res.applied) {
+        setInterfaceName('');
+        setRemotePublicIp('');
+        setVpsTunnelIp('');
+        setRoutes('');
+        setCompanyName('');
+      }
+      await loadTunnels();
+    } catch (err) {
+      setFeedback(`❌ ${(err as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemove = async (iface: string) => {
+    if (
+      !window.confirm(
+        `Derrubar e remover o túnel GRE "${iface}" de /etc/network/interfaces.d/?`
+      )
+    ) {
+      return;
+    }
+    setFeedback('');
+    try {
+      const res = await apiFetch<{ message: string }>(
+        `/gre/tunnels/${encodeURIComponent(iface)}`,
+        { method: 'DELETE' }
+      );
+      setFeedback(`✅ ${res.message}`);
+      await loadTunnels();
+    } catch (err) {
+      setFeedback(`❌ ${(err as Error).message}`);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Túneis GRE na VPS</h1>
+          <p className="text-sm text-slate-400">
+            Visualize todos os túneis GRE de <code className="text-slate-300">/etc/network/interfaces</code> e gerencie novos túneis automaticamente em <code className="text-slate-300">/etc/network/interfaces.d/</code>.
+          </p>
+        </div>
+        <button
+          onClick={loadTunnels}
+          disabled={loading}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 cursor-pointer"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          Atualizar Status
+        </button>
+      </div>
+
+      {feedback && (
+        <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/30 px-4 py-3 text-sm text-cyan-200">
+          {feedback}
+        </div>
+      )}
+
+      {data && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {data.manageEnabled ? (
+              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+            ) : (
+              <AlertCircle className="h-5 w-5 text-amber-400" />
+            )}
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {data.manageEnabled
+                  ? 'Provisionamento Automático GRE Ativo na VPS'
+                  : 'Modo Somente Leitura / Geração (VPS_GRE_MANAGE_ENABLED=false)'}
+              </p>
+              <p className="text-xs text-slate-400">
+                IP Público VPS: <span className="font-mono text-cyan-300">{data.vpsPublicIp}</span> • Pasta: <span className="font-mono text-slate-300">{data.interfacesDir}</span>
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-slate-950 border border-slate-800 px-3 py-1 text-xs font-semibold text-slate-300">
+            {data.tunnels.length} túnel(is) detectado(s)
+          </span>
+        </div>
+      )}
+
+      {/* Quick Create Tunnel Form */}
+      <form
+        onSubmit={handleCreate}
+        className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4"
+      >
+        <div className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Network className="h-4 w-4 text-cyan-400" />
+          Criar e Subir Novo Túnel GRE na VPS
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <input
+            type="text"
+            required
+            maxLength={15}
+            value={interfaceName}
+            onChange={(e) => setInterfaceName(e.target.value.toLowerCase())}
+            placeholder="Interface (ex: bjnet04)"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            required
+            value={remotePublicIp}
+            onChange={(e) => setRemotePublicIp(e.target.value)}
+            placeholder="IP Público Remoto (MikroTik)"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            required
+            value={vpsTunnelIp}
+            onChange={(e) => setVpsTunnelIp(e.target.value)}
+            placeholder="IP Túnel VPS (ex: 172.16.196.13/30)"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={companyName}
+            onChange={(e) => setCompanyName(e.target.value)}
+            placeholder="Empresa (comentário)"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
+          />
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            value={routes}
+            onChange={(e) => setRoutes(e.target.value)}
+            placeholder="Rota opcional (ex: 172.16.101.0/29 ou 172.16.10.2/32 via 172.16.201.1)"
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            {saving ? 'Subindo...' : 'Criar e Ativar (ifup)'}
+          </button>
+        </div>
+      </form>
+
+      {/* Tunnels Table */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+        {loading ? (
+          <div className="py-12 text-center text-sm text-slate-400">
+            Lendo interfaces da VPS...
+          </div>
+        ) : !data || data.tunnels.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-400">
+            Nenhum túnel GRE encontrado em /etc/network/interfaces ou interfaces.d/.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-800 bg-slate-950/70 text-xs uppercase text-slate-400">
+                <tr>
+                  <th className="px-4 py-3">Interface</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">IP Túnel (VPS)</th>
+                  <th className="px-4 py-3">IP Remoto (Cliente)</th>
+                  <th className="px-4 py-3">Rotas</th>
+                  <th className="px-4 py-3">Origem</th>
+                  <th className="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {data.tunnels.map((t) => (
+                  <tr key={`${t.sourceFile}-${t.interfaceName}`} className="hover:bg-slate-800/30">
+                    <td className="px-4 py-3 font-mono text-xs font-bold text-white">
+                      {t.interfaceName}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                          t.isUp
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : 'bg-slate-800 text-slate-400 border-slate-700'
+                        }`}
+                      >
+                        {t.isUp ? 'UP' : 'DOWN'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-cyan-300">
+                      {t.address || '—'}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-200">
+                      {t.remoteIp}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-400">
+                      {t.routes.length > 0 ? t.routes.join(', ') : '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          t.managedByNetSolutions
+                            ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {t.managedByNetSolutions ? 'NetSolutions' : 'Manual'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {t.managedByNetSolutions ? (
+                        <button
+                          onClick={() => handleRemove(t.interfaceName)}
+                          title="Derrubar e remover túnel"
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-600">Protegido</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

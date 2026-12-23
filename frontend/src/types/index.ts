@@ -34,8 +34,12 @@ export interface Device {
   password: string;
   hasGreVpn: boolean;
   greRemoteIp: string;
+  greVpsIp: string;
+  greVpsTunnelIp: string;
   greTunnelIp: string;
   greInterfaceName: string;
+  greRoutes: string;
+  greVpsProvisioned: boolean;
   snmpCommunity: string;
   brand: string;
   model: string;
@@ -78,6 +82,17 @@ export interface PureFtpUser {
   directory: string;
   comment?: string;
   source: 'mysql' | 'local';
+}
+
+export interface ParsedVpsTunnel {
+  interfaceName: string;
+  address: string;
+  localIp: string;
+  remoteIp: string;
+  routes: string[];
+  sourceFile: string;
+  managedByNetSolutions: boolean;
+  isUp: boolean;
 }
 
 export interface DashboardData {

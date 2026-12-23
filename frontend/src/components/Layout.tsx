@@ -9,12 +9,14 @@ import {
   ShieldCheck,
   X,
   Server,
+  Network,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const navItems = [
   { to: '/', label: 'Painel Geral', icon: LayoutDashboard, end: true },
   { to: '/companies', label: 'Empresas', icon: Building2, end: false },
+  { to: '/gre', label: 'Túneis GRE (VPS)', icon: Network, end: false },
   { to: '/pureftp', label: 'Pure-FTPd & Backups', icon: HardDrive, end: false },
   { to: '/security', label: 'Segurança & 2FA', icon: ShieldCheck, end: false },
 ];
