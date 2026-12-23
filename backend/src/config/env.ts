@@ -62,7 +62,7 @@ export const env = {
       | 'cleartext',
     defaultUid: String(process.env.PUREFTP_DEFAULT_UID || '2001'),
     defaultGid: String(process.env.PUREFTP_DEFAULT_GID || '2001'),
-    baseDir: process.env.PUREFTP_BASE_DIR || '/home/ftpusers',
+    baseDir: process.env.PUREFTP_BASE_DIR || '/var/pure-ftpd',
   },
 
   backup: {

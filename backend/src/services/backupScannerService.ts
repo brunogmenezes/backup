@@ -56,17 +56,27 @@ function listFilesRecursive(dirPath: string, baseDir: string): BackupFileInfo[] 
 
 export function resolveCompanyBackupDir(company: {
   slug: string;
+  ftp_username?: string | null;
   ftp_directory?: string | null;
 }): string {
-  // If ftp_directory exists on disk (e.g. VPS /home/ftpusers/empresa), prefer it
+  // 1. Prefer exact Pure-FTPd directory if present on disk (e.g. /var/pure-ftpd/bjnet)
   if (company.ftp_directory && fs.existsSync(company.ftp_directory)) {
     return company.ftp_directory;
   }
+  // 2. Check storagePath/<ftp_username> (matches /var/pure-ftpd/<user> layout)
+  if (company.ftp_username) {
+    const byFtpUser = path.resolve(env.backup.storagePath, company.ftp_username);
+    if (fs.existsSync(byFtpUser)) {
+      return byFtpUser;
+    }
+  }
+  // 3. Fallback to storagePath/<slug>
   return path.resolve(env.backup.storagePath, company.slug);
 }
 
 export function listCompanyBackupFiles(company: {
   slug: string;
+  ftp_username?: string | null;
   ftp_directory?: string | null;
 }): BackupFileInfo[] {
   const dir = resolveCompanyBackupDir(company);
@@ -74,7 +84,7 @@ export function listCompanyBackupFiles(company: {
 }
 
 export function resolveSafeBackupFilePath(
-  company: { slug: string; ftp_directory?: string | null },
+  company: { slug: string; ftp_username?: string | null; ftp_directory?: string | null },
   relativeFilePath: string
 ): string | null {
   const baseDir = path.resolve(resolveCompanyBackupDir(company));

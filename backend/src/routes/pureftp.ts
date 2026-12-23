@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import { db } from '../db/connection';
 import { requireAuth } from '../middleware/auth';
 import {
   deletePureFtpUser,
@@ -86,4 +87,57 @@ pureFtpRouter.delete('/users/:username', async (req: Request, res: Response) => 
 pureFtpRouter.post('/scan-backups', async (_req: Request, res: Response) => {
   const summary = await scanBackups();
   res.json(summary);
+});
+
+// POST /api/pureftp/import-companies (importa contas existentes do pureftpd.ftpd como empresas)
+pureFtpRouter.post('/import-companies', async (_req: Request, res: Response) => {
+  try {
+    const ftpUsers = await listPureFtpUsers();
+    let imported = 0;
+    let skipped = 0;
+
+    for (const u of ftpUsers) {
+      const existing = await db('companies')
+        .where({ ftp_username: u.username })
+        .orWhere({ slug: u.username.toLowerCase() })
+        .first();
+
+      if (existing) {
+        skipped++;
+        continue;
+      }
+
+      const displayName = u.comment?.trim()
+        ? u.comment.replace(/^Empresa:\s*/i, '').trim()
+        : u.username.toUpperCase();
+      const slugBase = u.username.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      let slug = slugBase || `ftp_${Date.now()}`;
+      let suffix = 1;
+      while (await db('companies').where({ slug }).first()) {
+        slug = `${slugBase}_${suffix++}`;
+      }
+
+      await db('companies').insert({
+        name: displayName,
+        slug,
+        ftp_username: u.username,
+        ftp_directory: u.directory,
+        ftp_synced: u.source === 'mysql',
+        notes: 'Importado automaticamente da tabela pureftpd.ftpd',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      imported++;
+    }
+
+    res.json({
+      totalFound: ftpUsers.length,
+      imported,
+      skipped,
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: `Erro ao importar contas do Pure-FTPd: ${(err as Error).message}`,
+    });
+  }
 });

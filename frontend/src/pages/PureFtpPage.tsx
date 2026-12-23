@@ -7,6 +7,7 @@ import {
   Plus,
   Trash2,
   Power,
+  Download,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { PureFtpConfigSummary, PureFtpUser } from '../types';
@@ -26,6 +27,7 @@ export const PureFtpPage: React.FC = () => {
   const [users, setUsers] = useState<PureFtpUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   // Quick create form
@@ -111,6 +113,25 @@ export const PureFtpPage: React.FC = () => {
     }
   };
 
+  const handleImportCompanies = async () => {
+    setImporting(true);
+    setFeedback('');
+    try {
+      const res = await apiFetch<{
+        totalFound: number;
+        imported: number;
+        skipped: number;
+      }>('/pureftp/import-companies', { method: 'POST' });
+      setFeedback(
+        `Importação concluída: ${res.imported} empresa(s) importada(s) do Pure-FTPd (${res.skipped} já existente(s)).`
+      );
+    } catch (err) {
+      setFeedback(`Erro ao importar: ${(err as Error).message}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -120,14 +141,24 @@ export const PureFtpPage: React.FC = () => {
             Gerencie usuários salvos na tabela MySQL do Pure-FTPd e sincronize os backups recebidos.
           </p>
         </div>
-        <button
-          onClick={handleScanAll}
-          disabled={scanning}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
-          Varrer Pasta de Backups Agora
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handleImportCompanies}
+            disabled={importing}
+            className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-4 py-2 text-sm font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            {importing ? 'Importando...' : 'Importar Contas como Empresas'}
+          </button>
+          <button
+            onClick={handleScanAll}
+            disabled={scanning}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
+            Varrer Pasta de Backups Agora
+          </button>
+        </div>
       </div>
 
       {feedback && (

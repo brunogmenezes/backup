@@ -164,11 +164,11 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
   let ftpSynced = false;
 
   if (data.createFtpUser || ftpUsername) {
-    ftpUsername = (ftpUsername || `bkp_${slug.slice(0, 12)}`).slice(0, 16);
+    ftpUsername = (ftpUsername || slug.slice(0, 16)).slice(0, 16);
     ftpPassword = ftpPassword || generateRandomPassword(14);
     ftpDirectory = env.pureFtp.enabled
-      ? `${env.pureFtp.baseDir.replace(/\/+$/, '')}/${slug}`.slice(0, 128)
-      : ensureLocalBackupDir(slug);
+      ? `${env.pureFtp.baseDir.replace(/\/+$/, '')}/${ftpUsername}`.slice(0, 128)
+      : ensureLocalBackupDir(ftpUsername);
 
     try {
       const result = await upsertPureFtpUser({
@@ -177,7 +177,7 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
         directory: ftpDirectory,
         status: '1',
         comment: `Empresa: ${data.name.trim()}`,
-        slugForLocalDir: slug,
+        slugForLocalDir: ftpUsername,
       });
       ftpSynced = result.syncedToMysql;
     } catch (err) {
@@ -231,8 +231,8 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
   const ftpDirectory =
     existing.ftp_directory ||
     (env.pureFtp.enabled
-      ? `${env.pureFtp.baseDir.replace(/\/+$/, '')}/${existing.slug}`
-      : ensureLocalBackupDir(existing.slug));
+      ? `${env.pureFtp.baseDir.replace(/\/+$/, '')}/${ftpUsername || existing.slug}`.slice(0, 128)
+      : ensureLocalBackupDir(ftpUsername || existing.slug));
   let ftpSynced = Boolean(existing.ftp_synced);
 
   if (ftpUsername && (data.createFtpUser || newFtpPassword || ftpUsername !== existing.ftp_username)) {
