@@ -251,13 +251,18 @@ export async function upsertPureFtpUser(params: {
     );
   }
 
-  // Try creating the FTP target directory on VPS if path is writable
+  // Try creating the FTP target directory on VPS with exact Pure-FTPd UID/GID (e.g. 2001:2001)
   try {
     if (!fs.existsSync(directory)) {
       fs.mkdirSync(directory, { recursive: true });
+      const uid = Number(env.pureFtp.defaultUid);
+      const gid = Number(env.pureFtp.defaultGid);
+      if (!Number.isNaN(uid) && !Number.isNaN(gid)) {
+        fs.chownSync(directory, uid, gid);
+      }
     }
   } catch {
-    // On VPS, pure-ftpd may create home dir automatically (-j flag) or have separate permissions
+    // On VPS, pure-ftpd -j (CreateHomeDir) also creates home dir automatically on first login
   }
 
   return { syncedToMysql: true, directory };
