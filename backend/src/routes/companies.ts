@@ -14,6 +14,7 @@ import {
   resolveSafeBackupFilePath,
   scanBackups,
 } from '../services/backupScannerService';
+import { checkAllHeartbeats } from '../services/heartbeatService';
 
 export const companiesRouter = Router();
 companiesRouter.use(requireAuth);
@@ -135,6 +136,11 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
       lastBackupAt: d.last_backup_at || null,
       lastBackupFile: d.last_backup_file || null,
       lastBackupSize: d.last_backup_size ? Number(d.last_backup_size) : null,
+      isOnline: d.is_online === null || d.is_online === undefined ? null : Boolean(d.is_online),
+      lastPingAt: d.last_ping_at || null,
+      lastPingMs:
+        d.last_ping_ms === null || d.last_ping_ms === undefined ? null : Number(d.last_ping_ms),
+      lastPingTarget: d.last_ping_target || null,
       notes: String(d.notes || ''),
       createdAt: d.created_at,
       updatedAt: d.updated_at,
@@ -315,6 +321,19 @@ companiesRouter.post('/:id/scan-backups', async (req: Request, res: Response) =>
   }
 
   const summary = await scanBackups(id);
+  res.json(summary);
+});
+
+// POST /api/companies/:id/ping-devices
+companiesRouter.post('/:id/ping-devices', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const existing = await db('companies').where({ id }).first();
+  if (!existing) {
+    res.status(404).json({ error: 'Empresa não encontrada.' });
+    return;
+  }
+
+  const summary = await checkAllHeartbeats(id);
   res.json(summary);
 });
 

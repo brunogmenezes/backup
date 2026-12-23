@@ -52,6 +52,10 @@ export interface Device {
   lastBackupAt: string | null;
   lastBackupFile: string | null;
   lastBackupSize: number | null;
+  isOnline: boolean | null;
+  lastPingAt: string | null;
+  lastPingMs: number | null;
+  lastPingTarget: string | null;
   notes: string;
   createdAt?: string;
   updatedAt?: string;
@@ -106,8 +110,20 @@ export interface DashboardData {
     backupWarning: number;
     backupCritical: number;
     backupNever: number;
+    onlineCount: number;
+    offlineCount: number;
+    unknownCount: number;
   };
   pureFtp: PureFtpConfigSummary;
+  offlineDevices: Array<{
+    id: number;
+    companyId: number;
+    companyName: string;
+    name: string;
+    targetIp: string;
+    hasGreVpn: boolean;
+    lastPingAt: string | null;
+  }>;
   alerts: Array<{
     id: number;
     companyId: number;

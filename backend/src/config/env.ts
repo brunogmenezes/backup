@@ -76,4 +76,8 @@ export const env = {
     interfacesFile: process.env.VPS_INTERFACES_FILE || '/etc/network/interfaces',
     interfacesDir: process.env.VPS_INTERFACES_DIR || '/etc/network/interfaces.d',
   },
+
+  heartbeat: {
+    intervalMinutes: Number(process.env.HEARTBEAT_INTERVAL_MINUTES ?? 5),
+  },
 };

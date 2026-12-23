@@ -12,6 +12,7 @@ import {
   removeVpsGreTunnel,
 } from '../services/vpsGreService';
 import { discoverDeviceViaSsh } from '../services/sshDiscoveryService';
+import { checkDeviceHeartbeat } from '../services/heartbeatService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -75,6 +76,11 @@ function serializeDevice(d: Record<string, unknown>) {
     lastBackupAt: d.last_backup_at || null,
     lastBackupFile: d.last_backup_file || null,
     lastBackupSize: d.last_backup_size ? Number(d.last_backup_size) : null,
+    isOnline: d.is_online === null || d.is_online === undefined ? null : Boolean(d.is_online),
+    lastPingAt: d.last_ping_at || null,
+    lastPingMs:
+      d.last_ping_ms === null || d.last_ping_ms === undefined ? null : Number(d.last_ping_ms),
+    lastPingTarget: d.last_ping_target || null,
     notes: String(d.notes || ''),
     createdAt: d.created_at,
     updatedAt: d.updated_at,
@@ -285,6 +291,17 @@ devicesRouter.delete('/:id', async (req: Request, res: Response) => {
     return;
   }
   res.json({ message: 'Dispositivo removido com sucesso.' });
+});
+
+// POST /api/devices/:id/ping (ping leve sob demanda — usa IP do túnel GRE se tiver)
+devicesRouter.post('/:id/ping', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const result = await checkDeviceHeartbeat(id);
+  if (!result) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+  res.json(result);
 });
 
 // POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)

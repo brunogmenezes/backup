@@ -16,6 +16,7 @@ import {
   Network,
   Router,
   FileArchive,
+  Activity,
 } from 'lucide-react';
 import { apiDownloadFile, apiFetch } from '../api/client';
 import { BackupFileInfo, Company, Device } from '../types';
@@ -83,6 +84,8 @@ export const CompanyDetailPage: React.FC = () => {
   const [showCompanyFtpPass, setShowCompanyFtpPass] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [pingingAll, setPingingAll] = useState(false);
+  const [pingingDeviceId, setPingingDeviceId] = useState<number | null>(null);
 
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
@@ -115,6 +118,26 @@ export const CompanyDetailPage: React.FC = () => {
       await loadDetail();
     } finally {
       setScanning(false);
+    }
+  };
+
+  const handlePingAllCompany = async () => {
+    setPingingAll(true);
+    try {
+      await apiFetch(`/companies/${id}/ping-devices`, { method: 'POST' });
+      await loadDetail();
+    } finally {
+      setPingingAll(false);
+    }
+  };
+
+  const handlePingDevice = async (deviceId: number) => {
+    setPingingDeviceId(deviceId);
+    try {
+      await apiFetch(`/devices/${deviceId}/ping`, { method: 'POST' });
+      await loadDetail();
+    } finally {
+      setPingingDeviceId(null);
     }
   };
 
@@ -164,6 +187,14 @@ export const CompanyDetailPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handlePingAllCompany}
+            disabled={pingingAll}
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+          >
+            <Activity className={`h-4 w-4 ${pingingAll ? 'animate-pulse' : ''}`} />
+            {pingingAll ? 'Pingando...' : 'Testar Ping'}
+          </button>
           <button
             onClick={handleScanBackups}
             disabled={scanning}
@@ -297,6 +328,7 @@ export const CompanyDetailPage: React.FC = () => {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-800 bg-slate-950/70 text-xs uppercase text-slate-400">
                   <tr>
+                    <th className="px-4 py-3.5">Status</th>
                     <th className="px-4 py-3.5">Dispositivo / Marca</th>
                     <th className="px-4 py-3.5">IP</th>
                     <th className="px-4 py-3.5">Acesso (Usuário / Senha)</th>
@@ -312,6 +344,56 @@ export const CompanyDetailPage: React.FC = () => {
                     const bkp = getBackupStatusBadge(d.lastBackupAt);
                     return (
                       <tr key={d.id} className="hover:bg-slate-800/30">
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handlePingDevice(d.id)}
+                              disabled={pingingDeviceId === d.id}
+                              title={
+                                d.lastPingAt
+                                  ? `Alvo: ${d.lastPingTarget || d.ipAddress} • Último check: ${formatDatePtBr(d.lastPingAt)} (clique para pingar agora)`
+                                  : 'Clique para testar ping agora'
+                              }
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-opacity cursor-pointer ${
+                                pingingDeviceId === d.id
+                                  ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300'
+                                  : d.isOnline === true
+                                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                                    : d.isOnline === false
+                                      ? 'border-rose-500/30 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                                      : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 rounded-full ${
+                                  pingingDeviceId === d.id
+                                    ? 'bg-indigo-400 animate-ping'
+                                    : d.isOnline === true
+                                      ? 'bg-emerald-400'
+                                      : d.isOnline === false
+                                        ? 'bg-rose-400'
+                                        : 'bg-slate-500'
+                                }`}
+                              />
+                              {pingingDeviceId === d.id
+                                ? 'Ping...'
+                                : d.isOnline === true
+                                  ? d.lastPingMs !== null
+                                    ? `Online • ${d.lastPingMs}ms`
+                                    : 'Online'
+                                  : d.isOnline === false
+                                    ? 'Offline'
+                                    : 'Aguardando'}
+                            </button>
+                          </div>
+                          {d.lastPingTarget && (
+                            <p className="mt-1 font-mono text-[10px] text-slate-500">
+                              {d.hasGreVpn && d.greTunnelIp ? 'GRE: ' : 'IP: '}
+                              {d.lastPingTarget}
+                            </p>
+                          )}
+                        </td>
+
                         <td className="px-4 py-3.5">
                           <p className="font-semibold text-white">{d.name}</p>
                           <p className="text-xs text-slate-400">

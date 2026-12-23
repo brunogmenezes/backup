@@ -83,6 +83,10 @@ export async function runMigrations(): Promise<void> {
       table.string('last_backup_at', 40).nullable();
       table.string('last_backup_file', 255).nullable();
       table.integer('last_backup_size').nullable();
+      table.boolean('is_online').nullable();
+      table.string('last_ping_at', 40).nullable();
+      table.float('last_ping_ms').nullable();
+      table.string('last_ping_target', 80).nullable();
       table.text('notes').nullable();
       table.timestamp('created_at').defaultTo(db.fn.now());
       table.timestamp('updated_at').defaultTo(db.fn.now());
@@ -102,6 +106,10 @@ export async function runMigrations(): Promise<void> {
       add: (t) => t.boolean('gre_vps_provisioned').notNullable().defaultTo(false),
     },
     { name: 'firmware_version', add: (t) => t.string('firmware_version', 80).nullable() },
+    { name: 'is_online', add: (t) => t.boolean('is_online').nullable() },
+    { name: 'last_ping_at', add: (t) => t.string('last_ping_at', 40).nullable() },
+    { name: 'last_ping_ms', add: (t) => t.float('last_ping_ms').nullable() },
+    { name: 'last_ping_target', add: (t) => t.string('last_ping_target', 80).nullable() },
   ];
   for (const col of deviceExtraColumns) {
     const exists = await db.schema.hasColumn('devices', col.name);

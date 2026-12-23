@@ -12,6 +12,7 @@ import { devicesRouter } from './routes/devices';
 import { pureFtpRouter } from './routes/pureftp';
 import { greRouter } from './routes/gre';
 import { scanBackups } from './services/backupScannerService';
+import { checkAllHeartbeats } from './services/heartbeatService';
 
 async function bootstrap() {
   await runMigrations();
@@ -75,6 +76,16 @@ async function bootstrap() {
     setInterval(() => {
       scanBackups().catch((err) => console.error('[BackupScanner]', err));
     }, env.backup.scanIntervalMinutes * 60 * 1000);
+  }
+
+  // Gentle periodic ICMP heartbeat (1 packet per device every N minutes)
+  if (env.heartbeat.intervalMinutes > 0) {
+    setTimeout(() => {
+      checkAllHeartbeats().catch((err) => console.error('[Heartbeat]', err));
+    }, 5000);
+    setInterval(() => {
+      checkAllHeartbeats().catch((err) => console.error('[Heartbeat]', err));
+    }, env.heartbeat.intervalMinutes * 60 * 1000);
   }
 
   app.listen(env.port, () => {

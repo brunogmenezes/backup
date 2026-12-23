@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { db } from '../db/connection';
 import { requireAuth } from '../middleware/auth';
 import { getPureFtpConfigSummary } from '../services/pureFtpService';
+import { checkAllHeartbeats } from '../services/heartbeatService';
 
 export const dashboardRouter = Router();
 dashboardRouter.use(requireAuth);
@@ -22,6 +23,19 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
   let backupNever = 0;
   let mikrotikCount = 0;
   let greCount = 0;
+  let onlineCount = 0;
+  let offlineCount = 0;
+  let unknownCount = 0;
+
+  const offlineDevices: Array<{
+    id: number;
+    companyId: number;
+    companyName: string;
+    name: string;
+    targetIp: string;
+    hasGreVpn: boolean;
+    lastPingAt: string | null;
+  }> = [];
 
   const alerts: Array<{
     id: number;
@@ -38,6 +52,23 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
   for (const d of devices) {
     if (String(d.brand || '').toLowerCase().includes('mikrotik')) mikrotikCount++;
     if (Boolean(d.has_gre_vpn)) greCount++;
+
+    if (d.is_online === null || d.is_online === undefined) {
+      unknownCount++;
+    } else if (Boolean(d.is_online)) {
+      onlineCount++;
+    } else {
+      offlineCount++;
+      offlineDevices.push({
+        id: d.id,
+        companyId: d.company_id,
+        companyName: d.company_name,
+        name: d.name,
+        targetIp: d.last_ping_target || d.ip_address,
+        hasGreVpn: Boolean(d.has_gre_vpn),
+        lastPingAt: d.last_ping_at || null,
+      });
+    }
 
     if (!d.last_backup_at) {
       backupNever++;
@@ -96,8 +127,12 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
       backupWarning,
       backupCritical,
       backupNever,
+      onlineCount,
+      offlineCount,
+      unknownCount,
     },
     pureFtp: getPureFtpConfigSummary(),
+    offlineDevices: offlineDevices.slice(0, 12),
     alerts: alerts.slice(0, 12),
     recentCompanies: companies.slice(0, 6).map((c) => ({
       id: c.id,
@@ -108,4 +143,10 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
       deviceCount: devices.filter((d) => d.company_id === c.id).length,
     })),
   });
+});
+
+// POST /api/dashboard/ping-all
+dashboardRouter.post('/ping-all', async (_req: Request, res: Response) => {
+  const summary = await checkAllHeartbeats();
+  res.json(summary);
 });

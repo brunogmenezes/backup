@@ -9,6 +9,8 @@ import {
   RefreshCw,
   HardDrive,
   ArrowRight,
+  Activity,
+  WifiOff,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { DashboardData } from '../types';
@@ -17,6 +19,7 @@ export const DashboardPage: React.FC = () => {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [pinging, setPinging] = useState(false);
   const [scanMessage, setScanMessage] = useState('');
 
   const loadDashboard = async () => {
@@ -52,6 +55,26 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
+  const handlePingAll = async () => {
+    setPinging(true);
+    setScanMessage('');
+    try {
+      const res = await apiFetch<{
+        checked: number;
+        online: number;
+        offline: number;
+      }>('/dashboard/ping-all', { method: 'POST' });
+      setScanMessage(
+        `Heartbeat concluído: ${res.online} online, ${res.offline} offline (total: ${res.checked} dispositivo(s)).`
+      );
+      await loadDashboard();
+    } catch (err) {
+      setScanMessage(`Erro no heartbeat: ${(err as Error).message}`);
+    } finally {
+      setPinging(false);
+    }
+  };
+
   if (loading || !data) {
     return (
       <div className="flex h-64 items-center justify-center text-slate-400">
@@ -71,7 +94,15 @@ export const DashboardPage: React.FC = () => {
             Visão geral de empresas, dispositivos de rede e status dos backups Pure-FTPd.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handlePingAll}
+            disabled={pinging}
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+          >
+            <Activity className={`h-4 w-4 ${pinging ? 'animate-pulse' : ''}`} />
+            {pinging ? 'Pingando...' : 'Testar Ping Geral'}
+          </button>
           <button
             onClick={handleScanAll}
             disabled={scanning}
@@ -114,7 +145,13 @@ export const DashboardPage: React.FC = () => {
           </div>
           <p className="mt-3 text-3xl font-bold text-white">{stats.totalDevices}</p>
           <p className="mt-1 text-xs text-slate-500">
-            {stats.mikrotikCount} MikroTik • {stats.greCount} com VPN GRE
+            <span className="text-emerald-400 font-semibold">{stats.onlineCount} online</span>
+            {' • '}
+            <span className={stats.offlineCount > 0 ? 'text-rose-400 font-semibold' : ''}>
+              {stats.offlineCount} offline
+            </span>
+            {' • '}
+            {stats.greCount} GRE
           </p>
         </div>
 
@@ -140,6 +177,42 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* Offline Devices Alert Banner */}
+      {data.offlineDevices && data.offlineDevices.length > 0 && (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2 text-rose-300">
+              <WifiOff className="h-5 w-5" />
+              <h2 className="text-base font-semibold">
+                Equipamentos Offline ({data.offlineDevices.length})
+              </h2>
+            </div>
+            <span className="text-xs text-rose-300/70">Sem resposta ao ping ICMP</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {data.offlineDevices.map((d) => (
+              <Link
+                key={d.id}
+                to={`/companies/${d.companyId}`}
+                className="flex items-center justify-between rounded-xl border border-rose-500/20 bg-slate-950/60 px-3.5 py-2.5 hover:border-rose-500/50 transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">{d.name}</p>
+                  <p className="text-xs text-slate-400 truncate">
+                    {d.companyName} •{' '}
+                    <span className="font-mono text-rose-300">
+                      {d.hasGreVpn ? 'GRE ' : ''}
+                      {d.targetIp}
+                    </span>
+                  </p>
+                </div>
+                <span className="ml-2 h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Pure-FTPd Status Strip */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 px-5 py-4">
