@@ -101,8 +101,8 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
       : null,
     last_backup_at: data.lastBackupAt || null,
     notes: data.notes.trim(),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    created_at: db.fn.now(),
+    updated_at: db.fn.now(),
   });
 
   const created = await db('devices').where({ id: insertedId }).first();
@@ -143,7 +143,7 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
     last_backup_at:
       data.lastBackupAt !== undefined ? data.lastBackupAt : existing.last_backup_at,
     notes: data.notes.trim(),
-    updated_at: new Date().toISOString(),
+    updated_at: db.fn.now(),
   };
 
   if (data.password && data.password.trim().length > 0) {

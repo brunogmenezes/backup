@@ -184,7 +184,7 @@ export async function upsertPureFtpUser(params: {
     const updateData: Record<string, unknown> = {
       directory,
       status,
-      updated_at: new Date().toISOString(),
+      updated_at: db.fn.now(),
     };
     if (params.password) {
       updateData.password_hash = hashPureFtpPassword(params.password);
@@ -198,7 +198,7 @@ export async function upsertPureFtpUser(params: {
       status,
       uid: Number(env.pureFtp.defaultUid) || 2001,
       gid: Number(env.pureFtp.defaultGid) || 2001,
-      updated_at: new Date().toISOString(),
+      updated_at: db.fn.now(),
     });
   }
 
@@ -269,7 +269,7 @@ export async function togglePureFtpUserStatus(
 ): Promise<void> {
   await db('ftp_accounts_local')
     .where({ username })
-    .update({ status, updated_at: new Date().toISOString() });
+    .update({ status, updated_at: db.fn.now() });
 
   if (!env.pureFtp.enabled) return;
 

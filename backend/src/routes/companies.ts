@@ -202,8 +202,8 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
     ftp_directory: ftpDirectory || null,
     ftp_synced: ftpSynced,
     notes: data.notes.trim(),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    created_at: db.fn.now(),
+    updated_at: db.fn.now(),
   });
 
   const created = await db('companies').where({ id: insertedId }).first();
@@ -266,7 +266,7 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
     ftp_directory: ftpDirectory || null,
     ftp_synced: ftpSynced,
     notes: data.notes.trim(),
-    updated_at: new Date().toISOString(),
+    updated_at: db.fn.now(),
   };
 
   if (newFtpPassword) {

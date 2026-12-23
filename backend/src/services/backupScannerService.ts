@@ -154,7 +154,7 @@ export async function scanBackups(companyId?: number): Promise<{
             last_backup_at: latest.modifiedAt,
             last_backup_file: latest.relativePath,
             last_backup_size: latest.size,
-            updated_at: new Date().toISOString(),
+            updated_at: db.fn.now(),
           });
         updatedDevices++;
       }

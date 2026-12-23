@@ -95,7 +95,7 @@ authRouter.post('/login', async (req: Request, res: Response) => {
       .where({ id: user.id })
       .update({
         two_factor_secret_enc: encryptSecret(secret),
-        updated_at: new Date().toISOString(),
+        updated_at: db.fn.now(),
       });
 
     const otpauthUrl = authenticator.keyuri(user.email, env.appName, secret);
@@ -125,7 +125,7 @@ authRouter.post('/login', async (req: Request, res: Response) => {
   // Case 3: 2FA optional and disabled
   await db('users')
     .where({ id: user.id })
-    .update({ last_login_at: new Date().toISOString() });
+    .update({ last_login_at: db.fn.now() });
 
   const token = signToken({
     userId: user.id,
@@ -185,13 +185,12 @@ authRouter.post('/verify-2fa', async (req: Request, res: Response) => {
     return;
   }
 
-  const now = new Date().toISOString();
   await db('users')
     .where({ id: user.id })
     .update({
       two_factor_enabled: true,
-      last_login_at: now,
-      updated_at: now,
+      last_login_at: db.fn.now(),
+      updated_at: db.fn.now(),
     });
 
   const sessionToken = signToken({
@@ -245,7 +244,7 @@ authRouter.post('/2fa/generate', requireAuth, async (req: Request, res: Response
     .where({ id: user.id })
     .update({
       two_factor_secret_enc: encryptSecret(secret),
-      updated_at: new Date().toISOString(),
+      updated_at: db.fn.now(),
     });
 
   const otpauthUrl = authenticator.keyuri(user.email, env.appName, secret);
@@ -279,7 +278,7 @@ authRouter.post('/2fa/confirm', requireAuth, async (req: Request, res: Response)
     .where({ id: user.id })
     .update({
       two_factor_enabled: true,
-      updated_at: new Date().toISOString(),
+      updated_at: db.fn.now(),
     });
 
   res.json({ message: 'Autenticação em dois fatores ativada com sucesso!', twoFactorEnabled: true });
@@ -308,7 +307,7 @@ authRouter.post('/change-password', requireAuth, async (req: Request, res: Respo
   const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
   await db('users')
     .where({ id: user.id })
-    .update({ password_hash: newHash, updated_at: new Date().toISOString() });
+    .update({ password_hash: newHash, updated_at: db.fn.now() });
 
   res.json({ message: 'Senha atualizada com sucesso.' });
 });

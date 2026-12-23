@@ -124,8 +124,8 @@ pureFtpRouter.post('/import-companies', async (_req: Request, res: Response) => 
         ftp_directory: u.directory,
         ftp_synced: u.source === 'mysql',
         notes: 'Importado automaticamente da tabela pureftpd.ftpd',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        created_at: db.fn.now(),
+        updated_at: db.fn.now(),
       });
       imported++;
     }
