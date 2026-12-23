@@ -316,9 +316,9 @@ export const CompanyDetailPage: React.FC = () => {
                           <p className="font-semibold text-white">{d.name}</p>
                           <p className="text-xs text-slate-400">
                             {d.brand} {d.model ? `• ${d.model}` : ''}
-                            {d.brand === 'MikroTik' && (
+                            {(d.firmwareVersion || d.brand === 'MikroTik') && (
                               <span className="ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-indigo-300">
-                                ROS {d.routerOsVersion}
+                                {d.firmwareVersion || `ROS ${d.routerOsVersion}`}
                               </span>
                             )}
                           </p>

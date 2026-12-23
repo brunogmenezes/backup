@@ -11,6 +11,7 @@ import {
   provisionVpsGreTunnel,
   removeVpsGreTunnel,
 } from '../services/vpsGreService';
+import { discoverDeviceViaSsh } from '../services/sshDiscoveryService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -33,6 +34,7 @@ const deviceSchema = z.object({
   brand: z.string().min(1, 'Marca é obrigatória').default('MikroTik'),
   model: z.string().optional().default(''),
   routerOsVersion: z.enum(['v6', 'v7']).optional().default('v7'),
+  firmwareVersion: z.string().optional().default(''),
   winboxPort: z.number().int().min(1).max(65535).optional().default(8291),
   sshPort: z.number().int().min(1).max(65535).optional().default(22),
   ftpUsernameOverride: z.string().optional().default(''),
@@ -65,6 +67,7 @@ function serializeDevice(d: Record<string, unknown>) {
     brand: String(d.brand || 'MikroTik'),
     model: String(d.model || ''),
     routerOsVersion: String(d.routeros_version || 'v7'),
+    firmwareVersion: String(d.firmware_version || ''),
     winboxPort: Number(d.winbox_port || 8291),
     sshPort: Number(d.ssh_port || 22),
     ftpUsernameOverride: String(d.ftp_username_override || ''),
@@ -77,6 +80,34 @@ function serializeDevice(d: Record<string, unknown>) {
     updatedAt: d.updated_at,
   };
 }
+
+// POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)
+devicesRouter.post('/ssh-discover', async (req: Request, res: Response) => {
+  const schema = z.object({
+    ipAddress: z.string().min(3, 'Endereço IP é obrigatório'),
+    sshPort: z.number().int().min(1).max(65535).optional().default(22),
+    username: z.string().min(1, 'Usuário SSH é obrigatório'),
+    password: z.string().min(1, 'Senha SSH é obrigatória'),
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados SSH inválidos.' });
+    return;
+  }
+
+  try {
+    const info = await discoverDeviceViaSsh({
+      host: parsed.data.ipAddress,
+      port: parsed.data.sshPort,
+      username: parsed.data.username,
+      password: parsed.data.password,
+    });
+    res.json(info);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
 
 // POST /api/devices
 devicesRouter.post('/', async (req: Request, res: Response) => {
@@ -142,6 +173,7 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
     brand: data.brand.trim(),
     model: data.model.trim(),
     routeros_version: data.routerOsVersion,
+    firmware_version: data.firmwareVersion.trim() || null,
     winbox_port: data.winboxPort,
     ssh_port: data.sshPort,
     ftp_username_override: data.ftpUsernameOverride.trim() || null,
@@ -222,6 +254,7 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
     brand: data.brand.trim(),
     model: data.model.trim(),
     routeros_version: data.routerOsVersion,
+    firmware_version: data.firmwareVersion.trim() || null,
     winbox_port: data.winboxPort,
     ssh_port: data.sshPort,
     ftp_username_override: data.ftpUsernameOverride.trim() || null,
@@ -252,6 +285,34 @@ devicesRouter.delete('/:id', async (req: Request, res: Response) => {
     return;
   }
   res.json({ message: 'Dispositivo removido com sucesso.' });
+});
+
+// POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)
+devicesRouter.post('/ssh-discover', async (req: Request, res: Response) => {
+  const schema = z.object({
+    ipAddress: z.string().min(3, 'Endereço IP é obrigatório'),
+    sshPort: z.number().int().min(1).max(65535).optional().default(22),
+    username: z.string().min(1, 'Usuário SSH é obrigatório'),
+    password: z.string().min(1, 'Senha SSH é obrigatória'),
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados SSH inválidos.' });
+    return;
+  }
+
+  try {
+    const info = await discoverDeviceViaSsh({
+      host: parsed.data.ipAddress,
+      port: parsed.data.sshPort,
+      username: parsed.data.username,
+      password: parsed.data.password,
+    });
+    res.json(info);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });
 
 // POST /api/devices/:id/mikrotik-preconfig
@@ -359,6 +420,34 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     vpsInterfacesError,
     vpsGreManageEnabled: env.vpsGre.enabled,
   });
+});
+
+// POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)
+devicesRouter.post('/ssh-discover', async (req: Request, res: Response) => {
+  const schema = z.object({
+    ipAddress: z.string().min(3, 'Endereço IP é obrigatório'),
+    sshPort: z.number().int().min(1).max(65535).optional().default(22),
+    username: z.string().min(1, 'Usuário SSH é obrigatório'),
+    password: z.string().min(1, 'Senha SSH é obrigatória'),
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados SSH inválidos.' });
+    return;
+  }
+
+  try {
+    const info = await discoverDeviceViaSsh({
+      host: parsed.data.ipAddress,
+      port: parsed.data.sshPort,
+      username: parsed.data.username,
+      password: parsed.data.password,
+    });
+    res.json(info);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });
 
 // POST /api/devices/:id/gre/provision-vps

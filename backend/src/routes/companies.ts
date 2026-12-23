@@ -127,6 +127,7 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
       brand: String(d.brand || 'MikroTik'),
       model: String(d.model || ''),
       routerOsVersion: String(d.routeros_version || 'v7'),
+      firmwareVersion: String(d.firmware_version || ''),
       winboxPort: Number(d.winbox_port || 8291),
       sshPort: Number(d.ssh_port || 22),
       ftpUsernameOverride: String(d.ftp_username_override || ''),

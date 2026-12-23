@@ -75,6 +75,7 @@ export async function runMigrations(): Promise<void> {
       table.string('brand', 80).notNullable().defaultTo('MikroTik');
       table.string('model', 120).notNullable().defaultTo('');
       table.string('routeros_version', 16).notNullable().defaultTo('v7');
+      table.string('firmware_version', 80).nullable();
       table.integer('winbox_port').nullable().defaultTo(8291);
       table.integer('ssh_port').nullable().defaultTo(22);
       table.string('ftp_username_override', 80).nullable();
@@ -100,6 +101,7 @@ export async function runMigrations(): Promise<void> {
       name: 'gre_vps_provisioned',
       add: (t) => t.boolean('gre_vps_provisioned').notNullable().defaultTo(false),
     },
+    { name: 'firmware_version', add: (t) => t.string('firmware_version', 80).nullable() },
   ];
   for (const col of deviceExtraColumns) {
     const exists = await db.schema.hasColumn('devices', col.name);

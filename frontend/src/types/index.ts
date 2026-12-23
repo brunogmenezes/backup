@@ -44,6 +44,7 @@ export interface Device {
   brand: string;
   model: string;
   routerOsVersion: 'v6' | 'v7';
+  firmwareVersion: string;
   winboxPort: number;
   sshPort: number;
   ftpUsernameOverride: string;
