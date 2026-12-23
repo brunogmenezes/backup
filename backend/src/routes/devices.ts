@@ -352,6 +352,11 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     device.gre_tunnel_ip ??
     (greVpsTunnelIp ? computePeerTunnelIp(greVpsTunnelIp) : '');
 
+  const includeGreVpn = body.includeGreVpn ?? Boolean(device.has_gre_vpn);
+  const vpsGreIpOnly = greVpsTunnelIp ? String(greVpsTunnelIp).split('/')[0].trim() : '';
+  const defaultFtpHost =
+    includeGreVpn && vpsGreIpOnly ? vpsGreIpOnly : env.pureFtp.serverHost;
+
   const result = generateMikrotikPreConfig({
     companyName: company.name,
     companySlug: company.slug,
@@ -372,7 +377,7 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     greRoutes,
     winboxPort: Number(body.winboxPort ?? device.winbox_port ?? 8291),
     sshPort: Number(body.sshPort ?? device.ssh_port ?? 22),
-    ftpHost: body.ftpHost || env.pureFtp.serverHost,
+    ftpHost: body.ftpHost || defaultFtpHost,
     ftpPort: Number(body.ftpPort ?? env.pureFtp.serverPort ?? 21),
     ftpUser,
     ftpPassword,
@@ -380,7 +385,7 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     includeDns: body.includeDns ?? true,
     includeSnmp: body.includeSnmp ?? Boolean(device.snmp_community),
     includeScheduledBackup: body.includeScheduledBackup ?? true,
-    includeGreVpn: body.includeGreVpn ?? Boolean(device.has_gre_vpn),
+    includeGreVpn,
     includeSecurityHardening: body.includeSecurityHardening ?? true,
     includeAdminUser: body.includeAdminUser ?? false,
     timezone: body.timezone || 'America/Sao_Paulo',

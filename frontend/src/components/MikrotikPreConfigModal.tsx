@@ -46,16 +46,36 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const getGreVpsIpOnly = (dev: Device | null) =>
+    dev?.greVpsTunnelIp ? dev.greVpsTunnelIp.split('/')[0].trim() : '';
+
   useEffect(() => {
     if (!open || !device || !company) return;
+    const hasGre = Boolean(device.hasGreVpn);
+    const greIpOnly = getGreVpsIpOnly(device);
     setRouterOsVersion(device.routerOsVersion === 'v6' ? 'v6' : 'v7');
     setIncludeSnmp(Boolean(device.snmpCommunity));
-    setIncludeGreVpn(Boolean(device.hasGreVpn));
-    setFtpHost(ftpServer.host || 'ftp.seudominio.com.br');
+    setIncludeGreVpn(hasGre);
+    setFtpHost(
+      hasGre && greIpOnly
+        ? greIpOnly
+        : ftpServer.host || '45.224.128.87'
+    );
     setFtpPort(ftpServer.port || 21);
     setFtpUser(device.ftpUsernameOverride || company.ftpUsername || `bkp_${company.slug}`);
     setFtpPassword(device.ftpPasswordOverride || company.ftpPassword || '');
   }, [open, device, company, ftpServer]);
+
+  const handleToggleGre = (checked: boolean) => {
+    setIncludeGreVpn(checked);
+    const greIpOnly = getGreVpsIpOnly(device);
+    const publicHost = ftpServer.host || '45.224.128.87';
+    if (checked && greIpOnly) {
+      setFtpHost(greIpOnly);
+    } else if (!checked) {
+      setFtpHost(publicHost);
+    }
+  };
 
   const generateScript = async () => {
     if (!device) return;
@@ -238,7 +258,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                 {
                   label: 'Túnel VPN GRE',
                   checked: includeGreVpn,
-                  set: setIncludeGreVpn,
+                  set: handleToggleGre,
                 },
                 {
                   label: 'Segurança / Hardening Inicial',
@@ -273,7 +293,14 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-2">
-                    <label className="text-[11px] text-slate-400">Servidor FTP</label>
+                    <label className="text-[11px] text-slate-400">
+                      Servidor FTP{' '}
+                      <span className="text-cyan-400">
+                        {includeGreVpn && getGreVpsIpOnly(device)
+                          ? '(via Túnel GRE)'
+                          : '(IP Público)'}
+                      </span>
+                    </label>
                     <input
                       type="text"
                       value={ftpHost}
