@@ -227,23 +227,31 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
     lines.push('    :local bkpFile ($prefix . "_" . $cleanDate)');
     lines.push('    :local rscFile ($prefix . "_" . $cleanDate)');
     lines.push('');
-    lines.push('    :log info "NetSolutions: Iniciando geração de backup local..."');
+    lines.push('    :log info "NetSolutions: Iniciando geracao de backup local..."');
     lines.push(`    ${backupCmd}`);
     lines.push(`    ${exportCmd}`);
     lines.push('    :delay 4s');
     lines.push('');
     lines.push('    :log info "NetSolutions: Enviando .backup para o Pure-FTPd..."');
-    lines.push('    /tool fetch address=$ftpHost port=$ftpPort user=$ftpUser password=$ftpPass mode=ftp upload=yes src-path=($bkpFile . ".backup") dst-path=($bkpFile . ".backup")');
+    lines.push('    :do {');
+    lines.push('        /tool fetch address=$ftpHost port=$ftpPort user=$ftpUser password=$ftpPass mode=ftp upload=yes src-path=($bkpFile . ".backup") dst-path=($bkpFile . ".backup")');
+    lines.push('    } on-error={');
+    lines.push('        :log error "NetSolutions: Falha ao enviar .backup via FTP!"');
+    lines.push('    }');
     lines.push('    :delay 2s');
     lines.push('');
     lines.push('    :log info "NetSolutions: Enviando .rsc para o Pure-FTPd..."');
-    lines.push('    /tool fetch address=$ftpHost port=$ftpPort user=$ftpUser password=$ftpPass mode=ftp upload=yes src-path=($rscFile . ".rsc") dst-path=($rscFile . ".rsc")');
+    lines.push('    :do {');
+    lines.push('        /tool fetch address=$ftpHost port=$ftpPort user=$ftpUser password=$ftpPass mode=ftp upload=yes src-path=($rscFile . ".rsc") dst-path=($rscFile . ".rsc")');
+    lines.push('    } on-error={');
+    lines.push('        :log error "NetSolutions: Falha ao enviar .rsc via FTP!"');
+    lines.push('    }');
     lines.push('    :delay 2s');
     lines.push('');
-    lines.push('    # Remove arquivos locais para preservar a memória flash');
+    lines.push('    # Remove arquivos locais para preservar a memoria flash');
     lines.push('    /file remove [find name=($bkpFile . ".backup")]');
     lines.push('    /file remove [find name=($rscFile . ".rsc")]');
-    lines.push('    :log info "NetSolutions: Backup enviado e arquivos temporários removidos com sucesso!"');
+    lines.push('    :log info "NetSolutions: Processo de backup finalizado!"');
     lines.push('}');
     lines.push('');
     lines.push('/system scheduler remove [find name="netsolutions-backup-schedule"]');
@@ -256,7 +264,7 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
   }
 
   lines.push('');
-  lines.push(':log info "NetSolutions: Pré-configuração aplicada com sucesso!"');
+  lines.push(':log info "NetSolutions: Pre-configuracao aplicada com sucesso!"');
 
   return {
     script: lines.join('\n'),

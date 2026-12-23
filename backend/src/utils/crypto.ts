@@ -45,7 +45,7 @@ export function decryptSecret(cipherText: string | null | undefined): string {
 }
 
 export function generateRandomPassword(length = 16): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#%_-';
   const bytes = crypto.randomBytes(length);
   let result = '';
   for (let i = 0; i < length; i++) {

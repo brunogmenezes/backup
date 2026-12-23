@@ -246,13 +246,26 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
       : ensureLocalBackupDir(ftpUsername || existing.slug));
   let ftpSynced = Boolean(existing.ftp_synced);
 
-  if (ftpUsername && (data.createFtpUser || newFtpPassword || ftpUsername !== existing.ftp_username)) {
+  const isNewFtpUsername = Boolean(ftpUsername && ftpUsername !== existing.ftp_username);
+  let passwordToStore = newFtpPassword;
+
+  if (ftpUsername && (data.createFtpUser || newFtpPassword || isNewFtpUsername)) {
     try {
-      const effectivePassword =
-        newFtpPassword || decryptSecret(existing.ftp_password_enc) || generateRandomPassword(14);
+      // Only send a password to Pure-FTPd when explicitly changed or when creating a new FTP account.
+      // Never overwrite an existing Pure-FTPd password with a random one when the user leaves the field blank!
+      const passwordForPureFtp = newFtpPassword
+        ? newFtpPassword
+        : isNewFtpUsername
+          ? decryptSecret(existing.ftp_password_enc) || generateRandomPassword(14)
+          : undefined;
+
+      if (isNewFtpUsername && passwordForPureFtp && !existing.ftp_password_enc) {
+        passwordToStore = passwordForPureFtp;
+      }
+
       const result = await upsertPureFtpUser({
         username: ftpUsername.slice(0, 16),
-        password: effectivePassword,
+        password: passwordForPureFtp,
         directory: ftpDirectory,
         status: '1',
         comment: `Empresa: ${data.name.trim()}`,
@@ -280,8 +293,8 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
     updated_at: db.fn.now(),
   };
 
-  if (newFtpPassword) {
-    updatePayload.ftp_password_enc = encryptSecret(newFtpPassword);
+  if (passwordToStore) {
+    updatePayload.ftp_password_enc = encryptSecret(passwordToStore);
   }
 
   await db('companies').where({ id }).update(updatePayload);

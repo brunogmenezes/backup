@@ -11,7 +11,7 @@ interface CompanyModalProps {
 }
 
 function generatePassword(len = 14) {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#%_-';
   let res = '';
   for (let i = 0; i < len; i++) {
     res += chars[Math.floor(Math.random() * chars.length)];
