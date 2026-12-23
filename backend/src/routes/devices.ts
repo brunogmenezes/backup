@@ -8,6 +8,7 @@ import { requireAuth } from '../middleware/auth';
 import { decryptSecret, encryptSecret } from '../utils/crypto';
 import { createZipBuffer } from '../utils/zip';
 import { generateMikrotikPreConfig } from '../services/mikrotikGenerator';
+import { generateHuaweiPreConfig } from '../services/huaweiGenerator';
 import {
   buildDebianInterfacesBlock,
   computePeerTunnelIp,
@@ -425,47 +426,74 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
   const defaultFtpHost =
     includeGreVpn && vpsGreIpOnly ? vpsGreIpOnly : env.pureFtp.serverHost;
 
-  const result = generateMikrotikPreConfig({
-    companyName: company.name,
-    companySlug: company.slug,
-    deviceName: device.name,
-    deviceIp: device.ip_address,
-    deviceUsername: device.username,
-    devicePassword: decryptSecret(device.password_enc),
-    brand: device.brand,
-    model: device.model || '',
-    routerOsVersion: body.routerOsVersion === 'v6' ? 'v6' : (device.routeros_version === 'v6' ? 'v6' : 'v7'),
-    snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
-    hasGreVpn: Boolean(device.has_gre_vpn),
-    greRemoteIp,
-    greVpsIp,
-    greVpsTunnelIp,
-    greTunnelIp,
-    greInterfaceName,
-    greRoutes,
-    winboxPort: Number(body.winboxPort ?? device.winbox_port ?? 8291),
-    sshPort: Number(body.sshPort ?? device.ssh_port ?? 22),
-    ftpHost: body.ftpHost || defaultFtpHost,
-    ftpPort: Number(body.ftpPort ?? env.pureFtp.serverPort ?? 21),
-    ftpUser,
-    ftpPassword,
-    includeIdentityAndClock: body.includeIdentityAndClock ?? true,
-    includeDns: body.includeDns ?? true,
-    includeSnmp: body.includeSnmp ?? Boolean(device.snmp_community),
-    includeScheduledBackup: body.includeScheduledBackup ?? true,
-    includeGreVpn,
-    includeSecurityHardening: body.includeSecurityHardening ?? true,
-    includeAdminUser: body.includeAdminUser ?? false,
-    timezone: body.timezone || 'America/Sao_Paulo',
-    ntpPrimary: body.ntpPrimary || 'a.st1.ntp.br',
-    ntpSecondary: body.ntpSecondary || 'b.st1.ntp.br',
-    dnsServers: body.dnsServers || '1.1.1.1,8.8.8.8',
-    wanInterface: body.wanInterface || 'ether1',
-    backupScheduleTime: body.backupScheduleTime || '03:00:00',
-    backupInterval: body.backupInterval || '1d',
-    backupEncrypt: Boolean(body.backupEncrypt ?? false),
-    backupEncryptionPassword: body.backupEncryptionPassword || '',
-  });
+  const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
+  const vendor = body.vendor === 'huawei' ? 'huawei' : body.vendor === 'mikrotik' ? 'mikrotik' : isHuawei ? 'huawei' : 'mikrotik';
+
+  const result =
+    vendor === 'huawei'
+      ? generateHuaweiPreConfig({
+          companyName: company.name,
+          companySlug: company.slug,
+          deviceName: device.name,
+          deviceIp: device.ip_address,
+          model: device.model || '',
+          snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
+          hasGreVpn: Boolean(device.has_gre_vpn),
+          greRemoteIp,
+          greVpsIp,
+          greTunnelIp,
+          huaweiTunnelName: body.huaweiTunnelName || 'Tunnel728',
+          ftpHost: body.ftpHost || defaultFtpHost,
+          ftpPort: Number(body.ftpPort ?? env.pureFtp.serverPort ?? 21),
+          ftpUser,
+          ftpPassword,
+          includeIdentityAndClock: body.includeIdentityAndClock ?? false,
+          includeSnmp: body.includeSnmp ?? false,
+          includeScheduledBackup: body.includeScheduledBackup ?? true,
+          includeGreVpn,
+          backupInterval: body.backupInterval || '1d',
+        })
+      : generateMikrotikPreConfig({
+          companyName: company.name,
+          companySlug: company.slug,
+          deviceName: device.name,
+          deviceIp: device.ip_address,
+          deviceUsername: device.username,
+          devicePassword: decryptSecret(device.password_enc),
+          brand: device.brand,
+          model: device.model || '',
+          routerOsVersion: body.routerOsVersion === 'v6' ? 'v6' : (device.routeros_version === 'v6' ? 'v6' : 'v7'),
+          snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
+          hasGreVpn: Boolean(device.has_gre_vpn),
+          greRemoteIp,
+          greVpsIp,
+          greVpsTunnelIp,
+          greTunnelIp,
+          greInterfaceName,
+          greRoutes,
+          winboxPort: Number(body.winboxPort ?? device.winbox_port ?? 8291),
+          sshPort: Number(body.sshPort ?? device.ssh_port ?? 22),
+          ftpHost: body.ftpHost || defaultFtpHost,
+          ftpPort: Number(body.ftpPort ?? env.pureFtp.serverPort ?? 21),
+          ftpUser,
+          ftpPassword,
+          includeIdentityAndClock: body.includeIdentityAndClock ?? true,
+          includeDns: body.includeDns ?? true,
+          includeSnmp: body.includeSnmp ?? Boolean(device.snmp_community),
+          includeScheduledBackup: body.includeScheduledBackup ?? true,
+          includeGreVpn,
+          includeSecurityHardening: body.includeSecurityHardening ?? true,
+          includeAdminUser: body.includeAdminUser ?? false,
+          timezone: body.timezone || 'America/Sao_Paulo',
+          ntpPrimary: body.ntpPrimary || 'a.st1.ntp.br',
+          ntpSecondary: body.ntpSecondary || 'b.st1.ntp.br',
+          dnsServers: body.dnsServers || '1.1.1.1,8.8.8.8',
+          wanInterface: body.wanInterface || 'ether1',
+          backupScheduleTime: body.backupScheduleTime || '03:00:00',
+          backupInterval: body.backupInterval || '1d',
+          backupEncrypt: Boolean(body.backupEncrypt ?? false),
+          backupEncryptionPassword: body.backupEncryptionPassword || '',
+        });
 
   let vpsInterfacesConfig = '';
   let vpsInterfacesError = '';

@@ -19,6 +19,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   onClose,
 }) => {
   const [routerOsVersion, setRouterOsVersion] = useState<'v6' | 'v7'>('v7');
+  const [huaweiTunnelName, setHuaweiTunnelName] = useState('Tunnel728');
   const [includeIdentityAndClock, setIncludeIdentityAndClock] = useState(true);
   const [includeDns, setIncludeDns] = useState(true);
   const [includeSnmp, setIncludeSnmp] = useState(true);
@@ -46,6 +47,8 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const isHuawei = Boolean(device?.brand?.toLowerCase().includes('huawei'));
+
   const getGreVpsIpOnly = (dev: Device | null) =>
     dev?.greVpsTunnelIp ? dev.greVpsTunnelIp.split('/')[0].trim() : '';
 
@@ -53,9 +56,12 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     if (!open || !device || !company) return;
     const hasGre = Boolean(device.hasGreVpn);
     const greIpOnly = getGreVpsIpOnly(device);
+    const huawei = device.brand.toLowerCase().includes('huawei');
     setRouterOsVersion(device.routerOsVersion === 'v6' ? 'v6' : 'v7');
-    setIncludeSnmp(Boolean(device.snmpCommunity));
+    setIncludeIdentityAndClock(!huawei);
+    setIncludeSnmp(!huawei && Boolean(device.snmpCommunity));
     setIncludeGreVpn(hasGre);
+    setActivePreview('mikrotik');
     setFtpHost(
       hasGre && greIpOnly
         ? greIpOnly
@@ -92,7 +98,9 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
         {
           method: 'POST',
           body: JSON.stringify({
+            vendor: isHuawei ? 'huawei' : 'mikrotik',
             routerOsVersion,
+            huaweiTunnelName,
             includeIdentityAndClock,
             includeDns,
             includeSnmp,
@@ -130,7 +138,9 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   }, [
     open,
     device?.id,
+    isHuawei,
     routerOsVersion,
+    huaweiTunnelName,
     includeIdentityAndClock,
     includeDns,
     includeSnmp,
@@ -194,7 +204,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-semibold text-white">
-                Pré-Config MikroTik — {device.name}
+                Pré-Config {isHuawei ? 'Huawei VRP' : 'MikroTik'} — {device.name}
               </h2>
               <p className="text-xs text-slate-400">
                 {company?.name} • {device.ipAddress} ({device.model || device.brand})
@@ -212,65 +222,104 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 overflow-y-auto flex-1">
           {/* Left Controls */}
           <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-800 p-5 space-y-4 bg-slate-950/40">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Versão RouterOS
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {(['v7', 'v6'] as const).map((ver) => (
-                  <button
-                    key={ver}
-                    type="button"
-                    onClick={() => setRouterOsVersion(ver)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                      routerOsVersion === ver
-                        ? 'border-indigo-500 bg-indigo-600/20 text-indigo-300'
-                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    RouterOS {ver}
-                  </button>
-                ))}
+            {isHuawei ? (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Interface Tunnel Huawei
+                </label>
+                <input
+                  type="text"
+                  value={huaweiTunnelName}
+                  onChange={(e) => setHuaweiTunnelName(e.target.value)}
+                  placeholder="Tunnel728"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white"
+                />
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Versão RouterOS
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['v7', 'v6'] as const).map((ver) => (
+                    <button
+                      key={ver}
+                      type="button"
+                      onClick={() => setRouterOsVersion(ver)}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                        routerOsVersion === ver
+                          ? 'border-indigo-500 bg-indigo-600/20 text-indigo-300'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      RouterOS {ver}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Blocos de Configuração
               </p>
-              {[
-                {
-                  label: 'Identidade, Fuso & NTP Brasil',
-                  checked: includeIdentityAndClock,
-                  set: setIncludeIdentityAndClock,
-                },
-                { label: 'DNS (1.1.1.1 / 8.8.8.8)', checked: includeDns, set: setIncludeDns },
-                {
-                  label: `SNMP (${device.snmpCommunity || 'consultoria-ro'})`,
-                  checked: includeSnmp,
-                  set: setIncludeSnmp,
-                },
-                {
-                  label: 'Backup Agendado Pure-FTPd',
-                  checked: includeScheduledBackup,
-                  set: setIncludeScheduledBackup,
-                },
-                {
-                  label: 'Túnel VPN GRE',
-                  checked: includeGreVpn,
-                  set: handleToggleGre,
-                },
-                {
-                  label: 'Segurança / Hardening Inicial',
-                  checked: includeSecurityHardening,
-                  set: setIncludeSecurityHardening,
-                },
-                {
-                  label: 'Criar/Atualizar Usuário Admin',
-                  checked: includeAdminUser,
-                  set: setIncludeAdminUser,
-                },
-              ].map((item) => (
+              {(isHuawei
+                ? [
+                    {
+                      label: 'Túnel VPN GRE (interface Tunnel)',
+                      checked: includeGreVpn,
+                      set: handleToggleGre,
+                    },
+                    {
+                      label: 'Backup Agendado Pure-FTPd (save-configuration)',
+                      checked: includeScheduledBackup,
+                      set: setIncludeScheduledBackup,
+                    },
+                    {
+                      label: 'Sysname & NTP Brasil',
+                      checked: includeIdentityAndClock,
+                      set: setIncludeIdentityAndClock,
+                    },
+                    {
+                      label: `SNMP (${device.snmpCommunity || 'consultoria-ro'})`,
+                      checked: includeSnmp,
+                      set: setIncludeSnmp,
+                    },
+                  ]
+                : [
+                    {
+                      label: 'Identidade, Fuso & NTP Brasil',
+                      checked: includeIdentityAndClock,
+                      set: setIncludeIdentityAndClock,
+                    },
+                    { label: 'DNS (1.1.1.1 / 8.8.8.8)', checked: includeDns, set: setIncludeDns },
+                    {
+                      label: `SNMP (${device.snmpCommunity || 'consultoria-ro'})`,
+                      checked: includeSnmp,
+                      set: setIncludeSnmp,
+                    },
+                    {
+                      label: 'Backup Agendado Pure-FTPd',
+                      checked: includeScheduledBackup,
+                      set: setIncludeScheduledBackup,
+                    },
+                    {
+                      label: 'Túnel VPN GRE',
+                      checked: includeGreVpn,
+                      set: handleToggleGre,
+                    },
+                    {
+                      label: 'Segurança / Hardening Inicial',
+                      checked: includeSecurityHardening,
+                      set: setIncludeSecurityHardening,
+                    },
+                    {
+                      label: 'Criar/Atualizar Usuário Admin',
+                      checked: includeAdminUser,
+                      set: setIncludeAdminUser,
+                    },
+                  ]
+              ).map((item) => (
                 <label
                   key={item.label}
                   className="flex items-center gap-2.5 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-200 cursor-pointer hover:border-slate-700"
@@ -393,7 +442,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                   }`}
                 >
                   <Terminal className="h-3.5 w-3.5" />
-                  Lado MikroTik (.rsc)
+                  {isHuawei ? 'Lado Huawei (VRP)' : 'Lado MikroTik (.rsc)'}
                 </button>
                 <button
                   type="button"
@@ -446,7 +495,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Baixar .rsc
+                    {isHuawei ? 'Baixar .txt' : 'Baixar .rsc'}
                   </button>
                 ) : (
                   <button
