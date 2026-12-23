@@ -213,10 +213,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs text-slate-400">
-                    Usuário FTP (deixe vazio para gerar automático)
+                    Usuário FTP (máx. 16 chars; vazio gera automático)
                   </label>
                   <input
                     type="text"
+                    maxLength={16}
                     value={ftpUsername}
                     onChange={(e) => setFtpUsername(e.target.value)}
                     placeholder="bkp_empresa"

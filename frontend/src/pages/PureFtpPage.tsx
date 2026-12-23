@@ -203,9 +203,10 @@ export const PureFtpPage: React.FC = () => {
           <input
             type="text"
             required
+            maxLength={16}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="Usuário FTP (ex: bkp_cliente)"
+            placeholder="Usuário FTP (máx. 16 chars)"
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-indigo-500 focus:outline-none"
           />
           <input

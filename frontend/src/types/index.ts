@@ -73,9 +73,10 @@ export interface PureFtpConfigSummary {
 export interface PureFtpUser {
   username: string;
   status: string;
-  uid: number;
-  gid: number;
+  uid: string;
+  gid: string;
   directory: string;
+  comment?: string;
   source: 'mysql' | 'local';
 }
 

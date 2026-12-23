@@ -45,9 +45,10 @@ function getPool(): Pool {
 export interface PureFtpUserRecord {
   username: string;
   status: string;
-  uid: number;
-  gid: number;
+  uid: string;
+  gid: string;
   directory: string;
+  comment?: string;
   source: 'mysql' | 'local';
 }
 
@@ -119,8 +120,8 @@ export async function listPureFtpUsers(): Promise<PureFtpUserRecord[]> {
     return rows.map((r) => ({
       username: r.username,
       status: String(r.status),
-      uid: Number(r.uid),
-      gid: Number(r.gid),
+      uid: String(r.uid),
+      gid: String(r.gid),
       directory: r.directory,
       source: 'local',
     }));
@@ -133,17 +134,19 @@ export async function listPureFtpUsers(): Promise<PureFtpUserRecord[]> {
   const cUid = sanitizeIdentifier(env.pureFtp.colUid);
   const cGid = sanitizeIdentifier(env.pureFtp.colGid);
   const cDir = sanitizeIdentifier(env.pureFtp.colDir);
+  const cComment = sanitizeIdentifier(env.pureFtp.colComment);
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT ${cUser} AS username, ${cStatus} AS status, ${cUid} AS uid, ${cGid} AS gid, ${cDir} AS directory FROM ${table} ORDER BY ${cUser} ASC`
+    `SELECT ${cUser} AS username, ${cStatus} AS status, ${cUid} AS uid, ${cGid} AS gid, ${cDir} AS directory, ${cComment} AS comment FROM ${table} ORDER BY ${cUser} ASC`
   );
 
   return rows.map((r) => ({
     username: String(r.username),
     status: String(r.status),
-    uid: Number(r.uid),
-    gid: Number(r.gid),
+    uid: String(r.uid),
+    gid: String(r.gid),
     directory: String(r.directory),
+    comment: r.comment ? String(r.comment) : '',
     source: 'mysql',
   }));
 }
@@ -153,11 +156,18 @@ export async function upsertPureFtpUser(params: {
   password?: string;
   directory: string;
   status?: '1' | '0';
+  comment?: string;
   slugForLocalDir?: string;
 }): Promise<{ syncedToMysql: boolean; directory: string }> {
   const username = params.username.trim();
+  if (username.length > 16) {
+    throw new Error(
+      'Usuário FTP deve ter no máximo 16 caracteres (limite da coluna User em pureftpd.ftpd).'
+    );
+  }
   const status = params.status ?? '1';
-  const directory = params.directory.trim();
+  const directory = params.directory.trim().slice(0, 128);
+  const comment = (params.comment || '').trim().slice(0, 250);
 
   // Always ensure local backup folder exists when possible
   if (params.slugForLocalDir) {
@@ -186,8 +196,8 @@ export async function upsertPureFtpUser(params: {
       password_hash: hashPureFtpPassword(params.password || ''),
       directory,
       status,
-      uid: env.pureFtp.defaultUid,
-      gid: env.pureFtp.defaultGid,
+      uid: Number(env.pureFtp.defaultUid) || 2001,
+      gid: Number(env.pureFtp.defaultGid) || 2001,
       updated_at: new Date().toISOString(),
     });
   }
@@ -204,6 +214,7 @@ export async function upsertPureFtpUser(params: {
   const cUid = sanitizeIdentifier(env.pureFtp.colUid);
   const cGid = sanitizeIdentifier(env.pureFtp.colGid);
   const cDir = sanitizeIdentifier(env.pureFtp.colDir);
+  const cComment = sanitizeIdentifier(env.pureFtp.colComment);
 
   const [existing] = await pool.query<RowDataPacket[]>(
     `SELECT ${cUser} AS username FROM ${table} WHERE ${cUser} = ? LIMIT 1`,
@@ -213,13 +224,13 @@ export async function upsertPureFtpUser(params: {
   if (existing.length > 0) {
     if (params.password) {
       await pool.query(
-        `UPDATE ${table} SET ${cPass} = ?, ${cStatus} = ?, ${cDir} = ? WHERE ${cUser} = ?`,
-        [hashPureFtpPassword(params.password), status, directory, username]
+        `UPDATE ${table} SET ${cPass} = ?, ${cStatus} = ?, ${cDir} = ?, ${cComment} = ? WHERE ${cUser} = ?`,
+        [hashPureFtpPassword(params.password), status, directory, comment, username]
       );
     } else {
       await pool.query(
-        `UPDATE ${table} SET ${cStatus} = ?, ${cDir} = ? WHERE ${cUser} = ?`,
-        [status, directory, username]
+        `UPDATE ${table} SET ${cStatus} = ?, ${cDir} = ?, ${cComment} = ? WHERE ${cUser} = ?`,
+        [status, directory, comment, username]
       );
     }
   } else {
@@ -227,7 +238,7 @@ export async function upsertPureFtpUser(params: {
       throw new Error('Senha FTP é obrigatória ao criar um novo usuário Pure-FTPd.');
     }
     await pool.query(
-      `INSERT INTO ${table} (${cUser}, ${cStatus}, ${cPass}, ${cUid}, ${cGid}, ${cDir}) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ${table} (${cUser}, ${cStatus}, ${cPass}, ${cUid}, ${cGid}, ${cDir}, ${cComment}) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         username,
         status,
@@ -235,6 +246,7 @@ export async function upsertPureFtpUser(params: {
         env.pureFtp.defaultUid,
         env.pureFtp.defaultGid,
         directory,
+        comment,
       ]
     );
   }

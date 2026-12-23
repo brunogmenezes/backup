@@ -15,10 +15,14 @@ export const pureFtpRouter = Router();
 pureFtpRouter.use(requireAuth);
 
 const upsertSchema = z.object({
-  username: z.string().min(2, 'Usuário FTP obrigatório'),
+  username: z
+    .string()
+    .min(2, 'Usuário FTP obrigatório')
+    .max(16, 'Usuário FTP deve ter no máximo 16 caracteres'),
   password: z.string().optional(),
-  directory: z.string().min(1, 'Diretório obrigatório'),
+  directory: z.string().min(1, 'Diretório obrigatório').max(128, 'Diretório deve ter no máximo 128 caracteres'),
   status: z.enum(['1', '0']).optional().default('1'),
+  comment: z.string().optional().default(''),
 });
 
 // GET /api/pureftp/status

@@ -36,7 +36,11 @@ const companySchema = z.object({
   contactPhone: z.string().optional().default(''),
   notes: z.string().optional().default(''),
   createFtpUser: z.boolean().optional().default(true),
-  ftpUsername: z.string().optional().default(''),
+  ftpUsername: z
+    .string()
+    .max(16, 'Usuário FTP deve ter no máximo 16 caracteres')
+    .optional()
+    .default(''),
   ftpPassword: z.string().optional().default(''),
 });
 
@@ -160,10 +164,10 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
   let ftpSynced = false;
 
   if (data.createFtpUser || ftpUsername) {
-    ftpUsername = ftpUsername || `bkp_${slug}`;
+    ftpUsername = (ftpUsername || `bkp_${slug.slice(0, 12)}`).slice(0, 16);
     ftpPassword = ftpPassword || generateRandomPassword(14);
     ftpDirectory = env.pureFtp.enabled
-      ? `${env.pureFtp.baseDir.replace(/\/+$/, '')}/${slug}`
+      ? `${env.pureFtp.baseDir.replace(/\/+$/, '')}/${slug}`.slice(0, 128)
       : ensureLocalBackupDir(slug);
 
     try {
@@ -172,6 +176,7 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
         password: ftpPassword,
         directory: ftpDirectory,
         status: '1',
+        comment: `Empresa: ${data.name.trim()}`,
         slugForLocalDir: slug,
       });
       ftpSynced = result.syncedToMysql;
@@ -235,10 +240,11 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
       const effectivePassword =
         newFtpPassword || decryptSecret(existing.ftp_password_enc) || generateRandomPassword(14);
       const result = await upsertPureFtpUser({
-        username: ftpUsername,
+        username: ftpUsername.slice(0, 16),
         password: effectivePassword,
         directory: ftpDirectory,
         status: '1',
+        comment: `Empresa: ${data.name.trim()}`,
         slugForLocalDir: existing.slug,
       });
       ftpSynced = result.syncedToMysql;

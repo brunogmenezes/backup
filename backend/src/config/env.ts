@@ -55,12 +55,13 @@ export const env = {
     colUid: process.env.PUREFTP_COL_UID || 'Uid',
     colGid: process.env.PUREFTP_COL_GID || 'Gid',
     colDir: process.env.PUREFTP_COL_DIR || 'Dir',
+    colComment: process.env.PUREFTP_COL_COMMENT || 'comment',
     crypt: (process.env.PUREFTP_CRYPT || 'md5').toLowerCase() as
       | 'md5'
       | 'sha256'
       | 'cleartext',
-    defaultUid: Number(process.env.PUREFTP_DEFAULT_UID || 2001),
-    defaultGid: Number(process.env.PUREFTP_DEFAULT_GID || 2001),
+    defaultUid: String(process.env.PUREFTP_DEFAULT_UID || '2001'),
+    defaultGid: String(process.env.PUREFTP_DEFAULT_GID || '2001'),
     baseDir: process.env.PUREFTP_BASE_DIR || '/home/ftpusers',
   },
 
