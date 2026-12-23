@@ -1,4 +1,4 @@
-import { Client } from 'ssh2';
+import { Client, ConnectConfig } from 'ssh2';
 
 export interface SshDiscoveryParams {
   host: string;
@@ -42,29 +42,109 @@ function looksLikeInteractiveNetworkCli(output: string): boolean {
   );
 }
 
+function buildConnectConfig(
+  host: string,
+  port: number,
+  username: string,
+  password: string,
+  onRemoteIdent?: (ident: string) => void
+): ConnectConfig {
+  return {
+    host,
+    port,
+    username,
+    password,
+    readyTimeout: 8000,
+    tryKeyboard: true,
+    debug: onRemoteIdent
+      ? (line: string) => {
+          const m = line.match(/Remote ident:\s*'([^']+)'/i);
+          if (m) onRemoteIdent(m[1]);
+        }
+      : undefined,
+    algorithms: {
+      kex: [
+        'curve25519-sha256',
+        'curve25519-sha256@libssh.org',
+        'ecdh-sha2-nistp256',
+        'ecdh-sha2-nistp384',
+        'ecdh-sha2-nistp521',
+        'diffie-hellman-group-exchange-sha256',
+        'diffie-hellman-group14-sha256',
+        'diffie-hellman-group14-sha1',
+        'diffie-hellman-group1-sha1',
+      ],
+      serverHostKey: [
+        'ssh-ed25519',
+        'ecdsa-sha2-nistp256',
+        'ecdsa-sha2-nistp384',
+        'ecdsa-sha2-nistp521',
+        'rsa-sha2-512',
+        'rsa-sha2-256',
+        'ssh-rsa',
+        'ssh-dss',
+      ],
+      cipher: [
+        'aes128-gcm@openssh.com',
+        'aes256-gcm@openssh.com',
+        'aes128-ctr',
+        'aes192-ctr',
+        'aes256-ctr',
+        'aes128-cbc',
+        'aes256-cbc',
+      ],
+      hmac: ['hmac-sha2-256', 'hmac-sha2-512', 'hmac-sha1'],
+    },
+  };
+}
+
+function formatSshError(
+  err: Error & { code?: string; level?: string },
+  host: string,
+  port: number
+): Error {
+  if (err.level === 'client-authentication') {
+    return new Error('Falha de autenticação SSH: usuário ou senha incorretos.');
+  }
+  if (err.code === 'ECONNREFUSED') {
+    return new Error(
+      `Conexão SSH recusada em ${host}:${port}. Verifique se o serviço SSH está ativo nesta porta.`
+    );
+  }
+  if (err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH') {
+    return new Error(
+      `Host ${host} inacessível a partir da VPS. Verifique a rota/túnel GRE.`
+    );
+  }
+  if (err.code === 'ETIMEDOUT') {
+    return new Error(`Timeout ao conectar em ${host}:${port}.`);
+  }
+  return new Error(`Erro SSH (${host}:${port}): ${err.message}`);
+}
+
 function execSshCommand(
   conn: Client,
   command: string,
   timeoutMs = 4500
 ): Promise<{ stdout: string; stderr: string; needsInteractiveShell?: boolean }> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let finished = false;
 
-    const done = (
-      err?: Error,
-      result?: { stdout: string; stderr: string; needsInteractiveShell?: boolean }
-    ) => {
+    const done = (result: {
+      stdout: string;
+      stderr: string;
+      needsInteractiveShell?: boolean;
+    }) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      if (err) reject(err);
-      else if (result) resolve(result);
+      resolve(result);
     };
 
     const timer = setTimeout(() => {
-      done(undefined, {
+      done({
         stdout: stripAnsi(stdout),
         stderr: stripAnsi(stderr),
         needsInteractiveShell: true,
@@ -73,7 +153,7 @@ function execSshCommand(
 
     conn.exec(command, (err, stream) => {
       if (err) {
-        done(undefined, {
+        done({
           stdout: '',
           stderr: err.message,
           needsInteractiveShell: true,
@@ -84,14 +164,13 @@ function execSshCommand(
       stream.on('data', (chunk: Buffer) => {
         stdout += chunk.toString('utf8');
         const clean = stripAnsi(stdout);
-        // Huawei VRP and similar network CLIs open a banner/prompt on exec and never exit
         if (looksLikeInteractiveNetworkCli(clean) && !clean.includes('===ID===')) {
           try {
             stream.close();
           } catch {
             // ignore
           }
-          done(undefined, {
+          done({
             stdout: clean,
             stderr: stripAnsi(stderr),
             needsInteractiveShell: true,
@@ -104,7 +183,7 @@ function execSshCommand(
       });
 
       stream.on('close', () => {
-        done(undefined, {
+        done({
           stdout: stripAnsi(stdout),
           stderr: stripAnsi(stderr),
         });
@@ -187,7 +266,6 @@ export function parseMikrotikDiscoveryOutput(output: string): SshDiscoveryResult
 export function parseHuaweiDiscoveryOutput(output: string): SshDiscoveryResult | null {
   const clean = stripAnsi(output);
 
-  // Extract Huawei prompt identity: <NE40-JATOTELECOM>
   const promptMatches = [...clean.matchAll(/<([A-Za-z0-9_.-]{2,64})>/g)];
   const identity = promptMatches.length > 0 ? promptMatches[promptMatches.length - 1][1] : '';
 
@@ -199,14 +277,12 @@ export function parseHuaweiDiscoveryOutput(output: string): SshDiscoveryResult |
 
   if (!isHuawei) return null;
 
-  // Example VRP v8: VRP (R) software, Version 8.180 (NE40E V800R010C10SPC500)
-  // Example VRP v5: VRP (R) software, Version 5.170 (S5735 V200R019C00SPC500)
   let firmwareVersion = '';
   let modelFromVersion = '';
   const vrpMatch = clean.match(/Version\s+([0-9.]+)\s*\(([^)]+)\)/i);
   if (vrpMatch) {
     const verNum = vrpMatch[1].trim();
-    const inner = vrpMatch[2].trim(); // e.g. "NE40E V800R010C10SPC500"
+    const inner = vrpMatch[2].trim();
     const innerParts = inner.split(/\s+/);
     if (innerParts.length >= 2) {
       modelFromVersion = innerParts[0];
@@ -219,8 +295,6 @@ export function parseHuaweiDiscoveryOutput(output: string): SshDiscoveryResult |
     if (simpleVer) firmwareVersion = simpleVer[1].trim();
   }
 
-  // Example: HUAWEI NE40E-X8A uptime is 125 days, 14 hours, 22 minutes
-  // or: Quidway S5700-28C-HI Routing Switch uptime is ...
   let model = '';
   let uptime = '';
   const uptimeMatch = clean.match(
@@ -256,7 +330,7 @@ export function parseHuaweiDiscoveryOutput(output: string): SshDiscoveryResult |
 
 function discoverViaInteractiveShell(
   conn: Client,
-  timeoutMs = 9000
+  timeoutMs = 10000
 ): Promise<SshDiscoveryResult> {
   return new Promise((resolve, reject) => {
     let buffer = '';
@@ -322,20 +396,20 @@ function discoverViaInteractiveShell(
       stream.on('data', (chunk: Buffer) => {
         buffer += stripAnsi(chunk.toString('utf8'));
 
-        // Handle Huawei VRP initial password change prompt: "Change now? [Y/N]:"
+        // Huawei VRP initial password change prompt: "Change now? [Y/N]:"
         if (!answeredPasswordPrompt && /Change now\?\s*\[Y\/N\]\s*:?/i.test(buffer)) {
           answeredPasswordPrompt = true;
           stream.write('n\n');
           return;
         }
 
-        // Handle paging prompt just in case
+        // Handle paging prompt if present
         if (/----\s*More\s*----/i.test(buffer.slice(-40))) {
           stream.write(' ');
           return;
         }
 
-        const hasHuaweiPrompt = /<[A-Za-z0-9_.-]{2,64}>\s*$/m.test(buffer.slice(-120));
+        const hasHuaweiPrompt = /<[A-Za-z0-9_.-]{2,64}>\s*$/m.test(buffer.slice(-160));
 
         if (hasHuaweiPrompt && !sentDisplayVersion) {
           sentDisplayVersion = true;
@@ -346,12 +420,11 @@ function discoverViaInteractiveShell(
             } catch {
               // ignore
             }
-          }, 250);
+          }, 300);
           return;
         }
 
         if (sentDisplayVersion && /Version\s+[0-9.]+/i.test(buffer) && hasHuaweiPrompt) {
-          // Wait briefly for any trailing lines then close cleanly
           if (settleTimer) clearTimeout(settleTimer);
           settleTimer = setTimeout(closeAndResolve, 250);
         }
@@ -367,21 +440,20 @@ function discoverViaInteractiveShell(
   });
 }
 
-export async function discoverDeviceViaSsh(
-  params: SshDiscoveryParams
+function connectAndDiscover(
+  params: SshDiscoveryParams,
+  forceInteractiveShell: boolean
 ): Promise<SshDiscoveryResult> {
   const host = params.host.trim();
   const port = Number(params.port) || 22;
   const username = params.username.trim();
   const password = params.password;
 
-  if (!host) throw new Error('Informe o endereço IP/host do dispositivo.');
-  if (!username) throw new Error('Informe o usuário SSH.');
-  if (!password) throw new Error('Informe a senha SSH.');
-
   return new Promise((resolve, reject) => {
     const conn = new Client();
     let settled = false;
+    let remoteIdent = '';
+    let gotReady = false;
 
     const finish = (err?: Error, result?: SshDiscoveryResult) => {
       if (settled) return;
@@ -402,9 +474,8 @@ export async function discoverDeviceViaSsh(
           `Tempo esgotado ao conectar via SSH em ${host}:${port}. Verifique IP, porta, rota/VPN GRE e firewall.`
         )
       );
-    }, 18000);
+    }, 15000);
 
-    // Essential for Huawei VRP, Cisco, Juniper and devices using keyboard-interactive auth
     conn.on(
       'keyboard-interactive',
       (_name, _instructions, _lang, prompts, finishAuth) => {
@@ -413,7 +484,20 @@ export async function discoverDeviceViaSsh(
     );
 
     conn.on('ready', async () => {
+      gotReady = true;
       try {
+        const isMikrotikBanner = /ROSSSH|MikroTik/i.test(remoteIdent);
+        const isInteractiveVendorBanner = /HUAWEI|VRP|Cisco|Comware|H3C|Juniper|Datacom/i.test(
+          remoteIdent
+        );
+
+        // If Huawei/Cisco/VRP banner detected (or explicitly retrying in shell mode), open shell DIRECTLY without sending exec!
+        if (forceInteractiveShell || (!isMikrotikBanner && isInteractiveVendorBanner)) {
+          const shellResult = await discoverViaInteractiveShell(conn, 10000);
+          finish(undefined, shellResult);
+          return;
+        }
+
         const mikrotikCmd =
           ':put "===ID==="; :do {/system identity print} on-error={}; ' +
           ':put "===RES==="; :do {/system resource print} on-error={}; ' +
@@ -428,7 +512,6 @@ export async function discoverDeviceViaSsh(
           return;
         }
 
-        // If exec failed, timed out, or returned a Huawei/network CLI prompt -> use interactive shell!
         if (execResult.needsInteractiveShell || looksLikeInteractiveNetworkCli(execResult.stdout)) {
           const shellResult = await discoverViaInteractiveShell(conn, 9000);
           finish(undefined, shellResult);
@@ -436,45 +519,32 @@ export async function discoverDeviceViaSsh(
         }
 
         // Fallback for Linux / Ubiquiti devices that support exec
-        let fallbackIdentity = '';
-        let fallbackVersion = '';
+        const fbRes = await execSshCommand(
+          conn,
+          'hostname 2>/dev/null; uname -sr 2>/dev/null',
+          3500
+        );
+        const lines = fbRes.stdout
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const fallbackIdentity = lines[0] || '';
+        const fallbackVersion = lines[1] || '';
+        const lower = fbRes.stdout.toLowerCase();
         let fallbackBrand = 'Outro';
-        let fallbackModel = '';
-        try {
-          const fbRes = await execSshCommand(
-            conn,
-            'hostname 2>/dev/null; uname -sr 2>/dev/null',
-            3500
-          );
-          if (fbRes.needsInteractiveShell) {
-            const shellResult = await discoverViaInteractiveShell(conn, 8000);
-            finish(undefined, shellResult);
-            return;
-          }
-          const lines = fbRes.stdout
-            .split('\n')
-            .map((l) => l.trim())
-            .filter(Boolean);
-          fallbackIdentity = lines[0] || '';
-          fallbackVersion = lines[1] || '';
-          const lower = fbRes.stdout.toLowerCase();
-          if (lower.includes('ubnt') || lower.includes('ubiquiti') || lower.includes('edgeos')) {
-            fallbackBrand = 'Ubiquiti';
-          } else if (lower.includes('huawei')) {
-            fallbackBrand = 'Huawei';
-          } else if (lower.includes('cisco')) {
-            fallbackBrand = 'Cisco';
-          }
-          fallbackModel = fallbackVersion;
-        } catch {
-          // SSH auth still succeeded
+        if (lower.includes('ubnt') || lower.includes('ubiquiti') || lower.includes('edgeos')) {
+          fallbackBrand = 'Ubiquiti';
+        } else if (lower.includes('huawei')) {
+          fallbackBrand = 'Huawei';
+        } else if (lower.includes('cisco')) {
+          fallbackBrand = 'Cisco';
         }
 
         finish(undefined, {
           connected: true,
           identity: fallbackIdentity,
           brand: fallbackBrand,
-          model: fallbackModel,
+          model: fallbackVersion,
           firmwareVersion: fallbackVersion,
           routerOsVersion: 'v7',
           architecture: '',
@@ -490,63 +560,44 @@ export async function discoverDeviceViaSsh(
     });
 
     conn.on('error', (err: Error & { code?: string; level?: string }) => {
-      if (err.level === 'client-authentication') {
-        finish(new Error('Falha de autenticação SSH: usuário ou senha incorretos.'));
-      } else if (err.code === 'ECONNREFUSED') {
-        finish(new Error(`Conexão SSH recusada em ${host}:${port}. Verifique se o serviço SSH está ativo nesta porta.`));
-      } else if (err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH') {
-        finish(new Error(`Host ${host} inacessível a partir da VPS. Verifique a rota/túnel GRE.`));
-      } else if (err.code === 'ETIMEDOUT') {
-        finish(new Error(`Timeout ao conectar em ${host}:${port}.`));
-      } else {
-        finish(new Error(`Erro SSH (${host}:${port}): ${err.message}`));
+      // Tag post-auth disconnect so caller can retry cleanly in direct interactive shell mode
+      if (gotReady && !forceInteractiveShell) {
+        const retryErr = new Error('RETRY_WITH_SHELL');
+        finish(retryErr);
+        return;
+      }
+      finish(formatSshError(err, host, port));
+    });
+
+    conn.on('close', () => {
+      if (!settled && gotReady && !forceInteractiveShell) {
+        finish(new Error('RETRY_WITH_SHELL'));
       }
     });
 
-    conn.connect({
-      host,
-      port,
-      username,
-      password,
-      readyTimeout: 8000,
-      tryKeyboard: true,
-      algorithms: {
-        kex: [
-          'curve25519-sha256',
-          'curve25519-sha256@libssh.org',
-          'ecdh-sha2-nistp256',
-          'ecdh-sha2-nistp384',
-          'ecdh-sha2-nistp521',
-          'diffie-hellman-group-exchange-sha256',
-          'diffie-hellman-group14-sha256',
-          'diffie-hellman-group14-sha1',
-          'diffie-hellman-group1-sha1',
-        ],
-        serverHostKey: [
-          'ssh-ed25519',
-          'ecdsa-sha2-nistp256',
-          'ecdsa-sha2-nistp384',
-          'ecdsa-sha2-nistp521',
-          'rsa-sha2-512',
-          'rsa-sha2-256',
-          'ssh-rsa',
-          'ssh-dss',
-        ],
-        cipher: [
-          'aes128-gcm@openssh.com',
-          'aes256-gcm@openssh.com',
-          'aes128-ctr',
-          'aes192-ctr',
-          'aes256-ctr',
-          'aes128-cbc',
-          'aes256-cbc',
-        ],
-        hmac: [
-          'hmac-sha2-256',
-          'hmac-sha2-512',
-          'hmac-sha1',
-        ],
-      },
-    });
+    conn.connect(
+      buildConnectConfig(host, port, username, password, (ident) => {
+        remoteIdent = ident;
+      })
+    );
   });
+}
+
+export async function discoverDeviceViaSsh(
+  params: SshDiscoveryParams
+): Promise<SshDiscoveryResult> {
+  if (!params.host?.trim()) throw new Error('Informe o endereço IP/host do dispositivo.');
+  if (!params.username?.trim()) throw new Error('Informe o usuário SSH.');
+  if (!params.password) throw new Error('Informe a senha SSH.');
+
+  try {
+    return await connectAndDiscover(params, false);
+  } catch (err) {
+    // If server authenticated cleanly but closed the connection upon receiving `exec` (typical on Huawei VRP/Cisco),
+    // immediately reconnect opening `shell()` directly!
+    if ((err as Error).message === 'RETRY_WITH_SHELL') {
+      return await connectAndDiscover(params, true);
+    }
+    throw err;
+  }
 }
