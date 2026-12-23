@@ -36,7 +36,7 @@ export const Layout: React.FC = () => {
           <Server className="h-5 w-5" />
         </div>
         <div>
-          <h1 className="text-base font-bold tracking-tight text-white">NetVault</h1>
+          <h1 className="text-base font-bold tracking-tight text-white">NetSolutions</h1>
           <p className="text-xs text-slate-400">Consultoria & Backups</p>
         </div>
       </div>
@@ -112,7 +112,7 @@ export const Layout: React.FC = () => {
         <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/70 px-4 py-3 lg:hidden">
           <div className="flex items-center gap-2">
             <Server className="h-5 w-5 text-indigo-400" />
-            <span className="font-bold text-white">NetVault</span>
+            <span className="font-bold text-white">NetSolutions</span>
           </div>
           <button
             onClick={() => setMobileOpen(true)}

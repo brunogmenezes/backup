@@ -1,4 +1,4 @@
-# NetVault Consultoria — Gestão de Empresas, Dispositivos, Pure-FTPd & MikroTik
+# NetSolutions Consultoria — Gestão de Empresas, Dispositivos, Pure-FTPd & MikroTik
 
 Sistema web completo para gerenciar clientes de consultoria de redes/TI, inventário de equipamentos, integração com **Pure-FTPd (MySQL)**, rastreamento automático de backups e geração de scripts de **pré-configuração MikroTik (.rsc)**.
 
@@ -73,7 +73,7 @@ Sistema web completo para gerenciar clientes de consultoria de redes/TI, invent�
 npm install
 npm run install:all
 npm run build
-pm2 start backend/dist/index.js --name netvault
+pm2 start backend/dist/index.js --name netsolutions
 pm2 save
 ```
 

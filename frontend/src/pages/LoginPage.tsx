@@ -104,7 +104,7 @@ export const LoginPage: React.FC = () => {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-400">
             <Server className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-bold text-white">NetVault Consultoria</h1>
+          <h1 className="text-xl font-bold text-white">NetSolutions Consultoria</h1>
           <p className="mt-1 text-xs text-slate-400">
             Gestão de Empresas, Dispositivos, Pure-FTPd & MikroTik
           </p>

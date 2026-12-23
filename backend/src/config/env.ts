@@ -15,7 +15,7 @@ function resolvePath(inputPath: string): string {
 export const env = {
   port: Number(process.env.PORT || 3001),
   nodeEnv: process.env.NODE_ENV || 'development',
-  appName: process.env.APP_NAME || 'NetVault Consultoria',
+  appName: process.env.APP_NAME || 'NetSolutions Consultoria',
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
   jwtSecret: process.env.JWT_SECRET || 'dev-jwt-secret-change-in-production-32chars',
   encryptionKey:
@@ -31,12 +31,12 @@ export const env = {
 
   db: {
     client: (process.env.DB_CLIENT || 'sqlite').toLowerCase() as 'sqlite' | 'mysql',
-    sqlitePath: resolvePath(process.env.SQLITE_PATH || './data/netvault.sqlite'),
+    sqlitePath: resolvePath(process.env.SQLITE_PATH || './data/netsolutions.sqlite'),
     host: process.env.DB_HOST || '127.0.0.1',
     port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || 'netvault',
+    user: process.env.DB_USER || 'netsolutions',
     password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'netvault_db',
+    database: process.env.DB_NAME || 'netsolutions_db',
   },
 
   pureFtp: {

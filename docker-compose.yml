@@ -1,7 +1,7 @@
 services:
-  netvault:
+  netsolutions:
     build: .
-    container_name: netvault-app
+    container_name: netsolutions-app
     restart: unless-stopped
     ports:
       - "3001:3001"
@@ -14,10 +14,10 @@ services:
     volumes:
       # Diretório real onde seu Pure-FTPd salva os backups na VPS
       - /var/pure-ftpd:/var/pure-ftpd
-      - netvault_data:/app/data
+      - netsolutions_data:/app/data
     extra_hosts:
       # Permite acessar o MySQL rodando no próprio host da VPS usando host.docker.internal
       - "host.docker.internal:host-gateway"
 
 volumes:
-  netvault_data:
+  netsolutions_data:

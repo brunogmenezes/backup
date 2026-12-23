@@ -1,4 +1,4 @@
-const TOKEN_KEY = 'netvault_token';
+const TOKEN_KEY = 'netsolutions_token';
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

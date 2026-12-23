@@ -65,7 +65,7 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
   const lines: string[] = [];
 
   lines.push('# ============================================================================');
-  lines.push(`# PRE-CONFIG MIKROTIK (${isV7 ? 'RouterOS v7' : 'RouterOS v6'}) — NetVault Consultoria`);
+  lines.push(`# PRE-CONFIG MIKROTIK (${isV7 ? 'RouterOS v7' : 'RouterOS v6'}) — NetSolutions Consultoria`);
   lines.push(`# Empresa: ${opts.companyName}`);
   lines.push(`# Dispositivo: ${opts.deviceName} (${opts.brand} ${opts.model || 'RouterBoard'})`);
   lines.push(`# IP de Gestão: ${opts.deviceIp}`);
@@ -204,8 +204,8 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
     lines.push('# ----------------------------------------------------------------------------');
     lines.push('# 7. BACKUP AGENDADO AUTOMÁTICO VIA FTP (PURE-FTPD)');
     lines.push('# ----------------------------------------------------------------------------');
-    lines.push('/system script remove [find name="netvault-backup"]');
-    lines.push('/system script add name="netvault-backup" policy=ftp,read,write,policy,test,sensitive source={');
+    lines.push('/system script remove [find name="netsolutions-backup"]');
+    lines.push('/system script add name="netsolutions-backup" policy=ftp,read,write,policy,test,sensitive source={');
     lines.push(`    :local ftpHost "${escapeMikrotikString(ftpHost)}"`);
     lines.push(`    :local ftpPort "${ftpPort}"`);
     lines.push(`    :local ftpUser "${escapeMikrotikString(ftpUser)}"`);
@@ -221,36 +221,36 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
     lines.push('    :local bkpFile ($prefix . "_" . $cleanDate)');
     lines.push('    :local rscFile ($prefix . "_" . $cleanDate)');
     lines.push('');
-    lines.push('    :log info "NetVault: Iniciando geração de backup local..."');
+    lines.push('    :log info "NetSolutions: Iniciando geração de backup local..."');
     lines.push(`    ${backupCmd}`);
     lines.push(`    ${exportCmd}`);
     lines.push('    :delay 4s');
     lines.push('');
-    lines.push('    :log info "NetVault: Enviando .backup para o Pure-FTPd..."');
+    lines.push('    :log info "NetSolutions: Enviando .backup para o Pure-FTPd..."');
     lines.push('    /tool fetch address=$ftpHost port=$ftpPort user=$ftpUser password=$ftpPass mode=ftp upload=yes src-path=($bkpFile . ".backup") dst-path=($bkpFile . ".backup")');
     lines.push('    :delay 2s');
     lines.push('');
-    lines.push('    :log info "NetVault: Enviando .rsc para o Pure-FTPd..."');
+    lines.push('    :log info "NetSolutions: Enviando .rsc para o Pure-FTPd..."');
     lines.push('    /tool fetch address=$ftpHost port=$ftpPort user=$ftpUser password=$ftpPass mode=ftp upload=yes src-path=($rscFile . ".rsc") dst-path=($rscFile . ".rsc")');
     lines.push('    :delay 2s');
     lines.push('');
     lines.push('    # Remove arquivos locais para preservar a memória flash');
     lines.push('    /file remove [find name=($bkpFile . ".backup")]');
     lines.push('    /file remove [find name=($rscFile . ".rsc")]');
-    lines.push('    :log info "NetVault: Backup enviado e arquivos temporários removidos com sucesso!"');
+    lines.push('    :log info "NetSolutions: Backup enviado e arquivos temporários removidos com sucesso!"');
     lines.push('}');
     lines.push('');
-    lines.push('/system scheduler remove [find name="netvault-backup-schedule"]');
+    lines.push('/system scheduler remove [find name="netsolutions-backup-schedule"]');
     lines.push(
-      `/system scheduler add name="netvault-backup-schedule" start-time=${opts.backupScheduleTime || '03:00:00'} interval=${opts.backupInterval || '1d'} on-event="/system script run netvault-backup" policy=ftp,read,write,policy,test,sensitive comment="Backup Automático NetVault"`
+      `/system scheduler add name="netsolutions-backup-schedule" start-time=${opts.backupScheduleTime || '03:00:00'} interval=${opts.backupInterval || '1d'} on-event="/system script run netsolutions-backup" policy=ftp,read,write,policy,test,sensitive comment="Backup Automático NetSolutions"`
     );
     lines.push('');
     lines.push('# Para testar o backup imediatamente no terminal do MikroTik, execute:');
-    lines.push('# /system script run netvault-backup');
+    lines.push('# /system script run netsolutions-backup');
   }
 
   lines.push('');
-  lines.push(':log info "NetVault: Pré-configuração aplicada com sucesso!"');
+  lines.push(':log info "NetSolutions: Pré-configuração aplicada com sucesso!"');
 
   return {
     script: lines.join('\n'),

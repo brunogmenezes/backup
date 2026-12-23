@@ -77,12 +77,12 @@ async function bootstrap() {
 
   app.listen(env.port, () => {
     console.log(
-      `[NetVault] API rodando em http://localhost:${env.port} (DB: ${env.db.client}, Pure-FTPd: ${env.pureFtp.enabled ? 'MySQL' : 'Local'})`
+      `[NetSolutions] API rodando em http://localhost:${env.port} (DB: ${env.db.client}, Pure-FTPd: ${env.pureFtp.enabled ? 'MySQL' : 'Local'})`
     );
   });
 }
 
 bootstrap().catch((err) => {
-  console.error('[NetVault] Falha crítica ao iniciar:', err);
+  console.error('[NetSolutions] Falha crítica ao iniciar:', err);
   process.exit(1);
 });
