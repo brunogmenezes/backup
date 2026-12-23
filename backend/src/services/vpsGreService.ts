@@ -155,7 +155,7 @@ export function buildDebianInterfacesBlock(spec: GreTunnelSpec): {
   for (const r of routes) {
     lines.push(`pre-down ip route del ${r} dev ${iface}`);
   }
-  lines.push(`pre-down ip tunnel del ${iface}`);
+  lines.push(`post-down ip tunnel del ${iface}`);
   lines.push('');
 
   return {
@@ -303,6 +303,53 @@ export async function listVpsGreTunnels(): Promise<{
     interfacesDir: env.vpsGre.interfacesDir,
     tunnels,
   };
+}
+
+export async function suggestNextGreInterfaceName(
+  companyBase: string,
+  usedDeviceIfaces: string[] = []
+): Promise<string> {
+  const cleanBase =
+    companyBase
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .replace(/^[0-9]+/, '')
+      .slice(0, 13) || 'gre';
+
+  const used = new Set<string>(
+    usedDeviceIfaces.map((s) => s.trim().toLowerCase()).filter(Boolean)
+  );
+
+  try {
+    const vpsData = await listVpsGreTunnels();
+    for (const t of vpsData.tunnels) {
+      used.add(t.interfaceName.trim().toLowerCase());
+    }
+  } catch {
+    // ignore if unavailable
+  }
+
+  for (let n = 1; n <= 99; n++) {
+    const suffix = String(n).padStart(2, '0');
+    const candidate = `${cleanBase}${suffix}`;
+    if (!used.has(candidate) && !RESERVED_IFACES.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `${cleanBase}99`;
+}
+
+export function isManualInterfaceInMainFile(interfaceName: string): boolean {
+  if (!fs.existsSync(env.vpsGre.interfacesFile)) return false;
+  try {
+    const mainContent = fs.readFileSync(env.vpsGre.interfacesFile, 'utf8');
+    const regex = new RegExp(`^\\s*iface\\s+${interfaceName}\\s+`, 'm');
+    return regex.test(mainContent);
+  } catch {
+    return false;
+  }
 }
 
 export async function provisionVpsGreTunnel(spec: GreTunnelSpec): Promise<{

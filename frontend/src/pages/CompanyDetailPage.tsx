@@ -25,6 +25,7 @@ import { MikrotikPreConfigModal } from '../components/MikrotikPreConfigModal';
 
 interface CompanyDetailResponse {
   company: Company;
+  nextGreInterfaceName?: string;
   devices: Device[];
   backupFiles: BackupFileInfo[];
   ftpServer: { host: string; port: number };
@@ -682,6 +683,7 @@ export const CompanyDetailPage: React.FC = () => {
         open={deviceModalOpen}
         companyId={company.id}
         device={editingDevice}
+        defaultGreInterfaceName={data.nextGreInterfaceName || ''}
         onClose={() => setDeviceModalOpen(false)}
         onSaved={loadDetail}
       />

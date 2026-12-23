@@ -16,6 +16,7 @@ interface DeviceModalProps {
   open: boolean;
   companyId: number;
   device?: Device | null;
+  defaultGreInterfaceName?: string;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -51,6 +52,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
   open,
   companyId,
   device,
+  defaultGreInterfaceName = '',
   onClose,
   onSaved,
 }) => {
@@ -70,7 +72,6 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
   const [greTunnelIp, setGreTunnelIp] = useState('');
   const [greInterfaceName, setGreInterfaceName] = useState('');
   const [greRoutes, setGreRoutes] = useState('');
-  const [provisionGreOnVps, setProvisionGreOnVps] = useState(false);
   const [snmpCommunity, setSnmpCommunity] = useState('');
   const [winboxPort, setWinboxPort] = useState(8291);
   const [sshPort, setSshPort] = useState(22);
@@ -105,9 +106,8 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
       setGreVpsIp(device.greVpsIp || '45.224.128.87');
       setGreVpsTunnelIp(device.greVpsTunnelIp || '');
       setGreTunnelIp(device.greTunnelIp || '');
-      setGreInterfaceName(device.greInterfaceName || '');
+      setGreInterfaceName(device.greInterfaceName || defaultGreInterfaceName || '');
       setGreRoutes(device.greRoutes || '');
-      setProvisionGreOnVps(false);
       setSnmpCommunity(device.snmpCommunity || '');
       setWinboxPort(device.winboxPort || 8291);
       setSshPort(device.sshPort || 22);
@@ -129,16 +129,15 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
       setGreVpsIp('45.224.128.87');
       setGreVpsTunnelIp('');
       setGreTunnelIp('');
-      setGreInterfaceName('');
+      setGreInterfaceName(defaultGreInterfaceName || '');
       setGreRoutes('');
-      setProvisionGreOnVps(false);
       setSnmpCommunity('consultoria-ro');
       setWinboxPort(8291);
       setSshPort(22);
       setLastBackupAt('');
       setNotes('');
     }
-  }, [open, device]);
+  }, [open, device, defaultGreInterfaceName]);
 
   if (!open) return null;
 
@@ -219,7 +218,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
         greTunnelIp: hasGreVpn ? greTunnelIp : '',
         greInterfaceName: hasGreVpn ? greInterfaceName : '',
         greRoutes: hasGreVpn ? greRoutes : '',
-        provisionGreOnVps: hasGreVpn && provisionGreOnVps,
+        provisionGreOnVps: hasGreVpn,
         snmpCommunity,
         winboxPort: Number(winboxPort) || 8291,
         sshPort: Number(sshPort) || 22,
@@ -609,20 +608,6 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                     className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none"
                   />
                 </div>
-
-                <label className="flex items-center gap-2.5 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3 py-2.5 text-xs text-cyan-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={provisionGreOnVps}
-                    onChange={(e) => setProvisionGreOnVps(e.target.checked)}
-                    className="rounded border-slate-600 bg-slate-900 text-cyan-500 focus:ring-cyan-500"
-                  />
-                  <span>
-                    <strong>Subir túnel GRE na VPS automaticamente ao salvar</strong> (grava em{' '}
-                    <code className="text-cyan-300">/etc/network/interfaces.d/</code> e executa{' '}
-                    <code className="text-cyan-300">ifup</code>)
-                  </span>
-                </label>
               </div>
             )}
           </div>

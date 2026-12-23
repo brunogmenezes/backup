@@ -15,6 +15,7 @@ import {
   scanBackups,
 } from '../services/backupScannerService';
 import { checkAllHeartbeats } from '../services/heartbeatService';
+import { suggestNextGreInterfaceName } from '../services/vpsGreService';
 
 export const companiesRouter = Router();
 companiesRouter.use(requireAuth);
@@ -106,9 +107,14 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
     .where({ company_id: id })
     .orderBy('name', 'asc');
   const backupFiles = listCompanyBackupFiles(company);
+  const nextGreInterfaceName = await suggestNextGreInterfaceName(
+    company.ftp_username || company.slug || company.name,
+    devices.map((d) => String(d.gre_interface_name || ''))
+  );
 
   res.json({
     company: serializeCompany(company, devices.length),
+    nextGreInterfaceName,
     devices: devices.map((d) => ({
       id: Number(d.id),
       companyId: Number(d.company_id),

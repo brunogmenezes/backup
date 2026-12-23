@@ -12,8 +12,10 @@ import { generateHuaweiPreConfig } from '../services/huaweiGenerator';
 import {
   buildDebianInterfacesBlock,
   computePeerTunnelIp,
+  isManualInterfaceInMainFile,
   provisionVpsGreTunnel,
   removeVpsGreTunnel,
+  suggestNextGreInterfaceName,
 } from '../services/vpsGreService';
 import { discoverDeviceViaSsh } from '../services/sshDiscoveryService';
 import { checkDeviceHeartbeat } from '../services/heartbeatService';
@@ -35,7 +37,7 @@ const deviceSchema = z.object({
   greTunnelIp: z.string().optional().default(''),
   greInterfaceName: z.string().optional().default(''),
   greRoutes: z.string().optional().default(''),
-  provisionGreOnVps: z.boolean().optional().default(false),
+  provisionGreOnVps: z.boolean().optional().default(true),
   snmpCommunity: z.string().optional().default(''),
   brand: z.string().min(1, 'Marca é obrigatória').default('MikroTik'),
   model: z.string().optional().default(''),
@@ -139,30 +141,49 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
   const greVpsTunnelIp = data.greVpsTunnelIp.trim();
   const greTunnelIp =
     data.greTunnelIp.trim() || (greVpsTunnelIp ? computePeerTunnelIp(greVpsTunnelIp) : '');
-  const greInterfaceName = data.greInterfaceName.trim().toLowerCase();
+  const companyDevices = await db('devices')
+    .where({ company_id: data.companyId })
+    .select('gre_interface_name');
+  const greInterfaceName =
+    data.greInterfaceName.trim().toLowerCase() ||
+    (data.hasGreVpn
+      ? await suggestNextGreInterfaceName(
+          company.ftp_username || company.slug || company.name,
+          companyDevices.map((d) => String(d.gre_interface_name || ''))
+        )
+      : '');
   const greRemoteIp = data.greRemoteIp.trim();
   const greRoutes = data.greRoutes.trim();
 
   let greVpsProvisioned = false;
   let vpsMessage: string | undefined;
 
-  if (data.hasGreVpn && data.provisionGreOnVps) {
-    try {
-      const prov = await provisionVpsGreTunnel({
-        interfaceName: greInterfaceName,
-        vpsPublicIp: greVpsIp,
-        remotePublicIp: greRemoteIp,
-        vpsTunnelIp: greVpsTunnelIp,
-        mikrotikTunnelIp: greTunnelIp,
-        routes: greRoutes,
-        companyName: company.name,
-        deviceName: data.name.trim(),
-      });
-      greVpsProvisioned = prov.applied;
-      vpsMessage = prov.output;
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-      return;
+  const hasCompleteGreSpec = Boolean(
+    data.hasGreVpn && greInterfaceName && greRemoteIp && greVpsTunnelIp
+  );
+
+  if (hasCompleteGreSpec && data.provisionGreOnVps) {
+    if (isManualInterfaceInMainFile(greInterfaceName)) {
+      greVpsProvisioned = true;
+      vpsMessage = `Interface ${greInterfaceName} já existe manualmente em /etc/network/interfaces (mantida intacta).`;
+    } else {
+      try {
+        const prov = await provisionVpsGreTunnel({
+          interfaceName: greInterfaceName,
+          vpsPublicIp: greVpsIp,
+          remotePublicIp: greRemoteIp,
+          vpsTunnelIp: greVpsTunnelIp,
+          mikrotikTunnelIp: greTunnelIp,
+          routes: greRoutes,
+          companyName: company.name,
+          deviceName: data.name.trim(),
+        });
+        greVpsProvisioned = prov.applied;
+        vpsMessage = prov.output;
+      } catch (err) {
+        res.status(400).json({ error: (err as Error).message });
+        return;
+      }
     }
   }
 
@@ -229,23 +250,39 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
   let greVpsProvisioned = Boolean(existing.gre_vps_provisioned);
   let vpsMessage: string | undefined;
 
-  if (data.hasGreVpn && data.provisionGreOnVps) {
-    try {
-      const prov = await provisionVpsGreTunnel({
-        interfaceName: greInterfaceName,
-        vpsPublicIp: greVpsIp,
-        remotePublicIp: greRemoteIp,
-        vpsTunnelIp: greVpsTunnelIp,
-        mikrotikTunnelIp: greTunnelIp,
-        routes: greRoutes,
-        companyName: company?.name,
-        deviceName: data.name.trim(),
-      });
-      greVpsProvisioned = prov.applied;
-      vpsMessage = prov.output;
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-      return;
+  const hasCompleteGreSpec = Boolean(
+    data.hasGreVpn && greInterfaceName && greRemoteIp && greVpsTunnelIp
+  );
+  const greChanged =
+    !existing.gre_vps_provisioned ||
+    greInterfaceName !== String(existing.gre_interface_name || '') ||
+    greRemoteIp !== String(existing.gre_remote_ip || '') ||
+    greVpsIp !== String(existing.gre_vps_ip || '') ||
+    greVpsTunnelIp !== String(existing.gre_vps_tunnel_ip || '') ||
+    greRoutes !== String(existing.gre_routes || '');
+
+  if (hasCompleteGreSpec && data.provisionGreOnVps && greChanged) {
+    if (isManualInterfaceInMainFile(greInterfaceName)) {
+      greVpsProvisioned = true;
+      vpsMessage = `Interface ${greInterfaceName} já existe manualmente em /etc/network/interfaces (mantida intacta).`;
+    } else {
+      try {
+        const prov = await provisionVpsGreTunnel({
+          interfaceName: greInterfaceName,
+          vpsPublicIp: greVpsIp,
+          remotePublicIp: greRemoteIp,
+          vpsTunnelIp: greVpsTunnelIp,
+          mikrotikTunnelIp: greTunnelIp,
+          routes: greRoutes,
+          companyName: company?.name,
+          deviceName: data.name.trim(),
+        });
+        greVpsProvisioned = prov.applied;
+        vpsMessage = prov.output;
+      } catch (err) {
+        res.status(400).json({ error: (err as Error).message });
+        return;
+      }
     }
   }
 
