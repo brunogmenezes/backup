@@ -1,0 +1,113 @@
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  twoFactorEnabled: boolean;
+  lastLoginAt?: string | null;
+}
+
+export interface Company {
+  id: number;
+  name: string;
+  slug: string;
+  document: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  ftpUsername: string;
+  ftpPassword: string;
+  ftpDirectory: string;
+  ftpSynced: boolean;
+  notes: string;
+  deviceCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Device {
+  id: number;
+  companyId: number;
+  name: string;
+  ipAddress: string;
+  username: string;
+  password: string;
+  hasGreVpn: boolean;
+  greRemoteIp: string;
+  greTunnelIp: string;
+  greInterfaceName: string;
+  snmpCommunity: string;
+  brand: string;
+  model: string;
+  routerOsVersion: 'v6' | 'v7';
+  winboxPort: number;
+  sshPort: number;
+  ftpUsernameOverride: string;
+  ftpPasswordOverride: string;
+  lastBackupAt: string | null;
+  lastBackupFile: string | null;
+  lastBackupSize: number | null;
+  notes: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BackupFileInfo {
+  fileName: string;
+  relativePath: string;
+  size: number;
+  modifiedAt: string;
+}
+
+export interface PureFtpConfigSummary {
+  enabled: boolean;
+  mode: 'mysql' | 'local';
+  serverHost: string;
+  serverPort: number;
+  table: string;
+  crypt: string;
+  baseDir: string;
+  backupStoragePath: string;
+}
+
+export interface PureFtpUser {
+  username: string;
+  status: string;
+  uid: number;
+  gid: number;
+  directory: string;
+  source: 'mysql' | 'local';
+}
+
+export interface DashboardData {
+  stats: {
+    totalCompanies: number;
+    totalDevices: number;
+    mikrotikCount: number;
+    greCount: number;
+    backupOk: number;
+    backupWarning: number;
+    backupCritical: number;
+    backupNever: number;
+  };
+  pureFtp: PureFtpConfigSummary;
+  alerts: Array<{
+    id: number;
+    companyId: number;
+    companyName: string;
+    name: string;
+    ipAddress: string;
+    brand: string;
+    model: string;
+    lastBackupAt: string | null;
+    status: 'warning' | 'critical' | 'never';
+  }>;
+  recentCompanies: Array<{
+    id: number;
+    name: string;
+    slug: string;
+    ftpUsername: string | null;
+    ftpSynced: boolean;
+    deviceCount: number;
+  }>;
+}

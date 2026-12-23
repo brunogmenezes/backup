@@ -1,0 +1,275 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Building2,
+  Router,
+  Network,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  HardDrive,
+  ArrowRight,
+} from 'lucide-react';
+import { apiFetch } from '../api/client';
+import { DashboardData } from '../types';
+
+export const DashboardPage: React.FC = () => {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [scanning, setScanning] = useState(false);
+  const [scanMessage, setScanMessage] = useState('');
+
+  const loadDashboard = async () => {
+    try {
+      const res = await apiFetch<DashboardData>('/dashboard');
+      setData(res);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboard();
+  }, []);
+
+  const handleScanAll = async () => {
+    setScanning(true);
+    setScanMessage('');
+    try {
+      const res = await apiFetch<{
+        scannedDevices: number;
+        updatedDevices: number;
+        filesFound: number;
+      }>('/pureftp/scan-backups', { method: 'POST' });
+      setScanMessage(
+        `Varredura concluída: ${res.filesFound} arquivo(s) encontrado(s), ${res.updatedDevices} dispositivo(s) atualizado(s).`
+      );
+      await loadDashboard();
+    } catch (err) {
+      setScanMessage(`Erro na varredura: ${(err as Error).message}`);
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  if (loading || !data) {
+    return (
+      <div className="flex h-64 items-center justify-center text-slate-400">
+        Carregando painel...
+      </div>
+    );
+  }
+
+  const { stats } = data;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Painel de Consultoria</h1>
+          <p className="text-sm text-slate-400">
+            Visão geral de empresas, dispositivos de rede e status dos backups Pure-FTPd.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleScanAll}
+            disabled={scanning}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Varrendo Backups...' : 'Sincronizar Backups'}
+          </button>
+          <Link
+            to="/companies"
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+          >
+            <Building2 className="h-4 w-4" />
+            Gerenciar Empresas
+          </Link>
+        </div>
+      </div>
+
+      {scanMessage && (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 px-4 py-3 text-sm text-indigo-200">
+          {scanMessage}
+        </div>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-400">Empresas Ativas</span>
+            <Building2 className="h-5 w-5 text-indigo-400" />
+          </div>
+          <p className="mt-3 text-3xl font-bold text-white">{stats.totalCompanies}</p>
+          <p className="mt-1 text-xs text-slate-500">Clientes cadastrados</p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-400">Dispositivos</span>
+            <Router className="h-5 w-5 text-emerald-400" />
+          </div>
+          <p className="mt-3 text-3xl font-bold text-white">{stats.totalDevices}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {stats.mikrotikCount} MikroTik • {stats.greCount} com VPN GRE
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-400">Backups em Dia</span>
+            <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+          </div>
+          <p className="mt-3 text-3xl font-bold text-emerald-400">{stats.backupOk}</p>
+          <p className="mt-1 text-xs text-slate-500">Atualizados nas últimas 48h</p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-400">Atenção / Sem Backup</span>
+            <AlertTriangle className="h-5 w-5 text-amber-400" />
+          </div>
+          <p className="mt-3 text-3xl font-bold text-amber-400">
+            {stats.backupWarning + stats.backupCritical + stats.backupNever}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {stats.backupCritical} atrasados • {stats.backupNever} nunca feitos
+          </p>
+        </div>
+      </div>
+
+      {/* Pure-FTPd Status Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 px-5 py-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+            <HardDrive className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-white">
+              Integração Pure-FTPd:{' '}
+              <span
+                className={
+                  data.pureFtp.mode === 'mysql' ? 'text-emerald-400' : 'text-amber-400'
+                }
+              >
+                {data.pureFtp.mode === 'mysql'
+                  ? 'Conectado ao MySQL (Produção)'
+                  : 'Modo Local (Desenvolvimento)'}
+              </span>
+            </p>
+            <p className="text-xs text-slate-400">
+              Host FTP: <span className="font-mono text-slate-300">{data.pureFtp.serverHost}:{data.pureFtp.serverPort}</span> • Pasta monitorada: <span className="font-mono text-slate-300">{data.pureFtp.backupStoragePath}</span>
+            </p>
+          </div>
+        </div>
+        <Link
+          to="/pureftp"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
+        >
+          Gerenciar Pure-FTPd <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Backup Alerts */}
+        <div className="lg:col-span-7 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-semibold text-white">
+              Alertas de Backup Pendente
+            </h2>
+            <span className="text-xs text-slate-400">{data.alerts.length} pendente(s)</span>
+          </div>
+
+          {data.alerts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-sm text-slate-400">
+              Todos os dispositivos estão com backup em dia ou ainda não há dispositivos cadastrados.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800">
+              {data.alerts.map((a) => (
+                <Link
+                  key={a.id}
+                  to={`/companies/${a.companyId}`}
+                  className="flex items-center justify-between py-3 hover:bg-slate-800/40 px-2 rounded-lg transition-colors"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-white">
+                      {a.name}{' '}
+                      <span className="font-mono text-xs text-slate-400">
+                        ({a.ipAddress})
+                      </span>
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {a.companyName} • {a.brand} {a.model}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                      a.status === 'never'
+                        ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                        : a.status === 'critical'
+                          ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                    }`}
+                  >
+                    {a.status === 'never'
+                      ? 'Sem backup'
+                      : a.status === 'critical'
+                        ? 'Atrasado (>7d)'
+                        : 'Atenção (>2d)'}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Companies Quick List */}
+        <div className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-semibold text-white">Empresas</h2>
+            <Link
+              to="/companies"
+              className="text-xs font-medium text-indigo-400 hover:text-indigo-300"
+            >
+              Ver todas
+            </Link>
+          </div>
+
+          {data.recentCompanies.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-sm text-slate-400">
+              Nenhuma empresa cadastrada ainda.{' '}
+              <Link to="/companies" className="text-indigo-400 underline">
+                Cadastrar primeira empresa
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {data.recentCompanies.map((c) => (
+                <Link
+                  key={c.id}
+                  to={`/companies/${c.id}`}
+                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 hover:border-indigo-500/40 transition-colors"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-white">{c.name}</p>
+                    <p className="text-xs text-slate-400">
+                      FTP: <span className="font-mono">{c.ftpUsername || 'Não definido'}</span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-slate-300">
+                    <Network className="h-3.5 w-3.5 text-indigo-400" />
+                    {c.deviceCount} disp.
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

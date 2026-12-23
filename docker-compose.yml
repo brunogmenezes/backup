@@ -1,0 +1,23 @@
+services:
+  netvault:
+    build: .
+    container_name: netvault-app
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - BACKUP_STORAGE_PATH=/backups_ftp
+    volumes:
+      # Mapeie abaixo o diretório real onde seu Pure-FTPd salva os backups na VPS
+      - /home/ftpusers:/backups_ftp
+      - netvault_data:/app/data
+    extra_hosts:
+      # Permite acessar o MySQL rodando no próprio host da VPS usando host.docker.internal
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  netvault_data:

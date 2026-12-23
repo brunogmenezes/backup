@@ -1,0 +1,88 @@
+import express, { Request, Response, NextFunction } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import fs from 'fs';
+import path from 'path';
+import { env } from './config/env';
+import { runMigrations } from './db/migrate';
+import { authRouter } from './routes/auth';
+import { dashboardRouter } from './routes/dashboard';
+import { companiesRouter } from './routes/companies';
+import { devicesRouter } from './routes/devices';
+import { pureFtpRouter } from './routes/pureftp';
+import { scanBackups } from './services/backupScannerService';
+
+async function bootstrap() {
+  await runMigrations();
+
+  const app = express();
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+    })
+  );
+  app.use(
+    cors({
+      origin: env.nodeEnv === 'production' ? true : env.corsOrigin,
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: '2mb' }));
+
+  // Healthcheck
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      appName: env.appName,
+      dbClient: env.db.client,
+      pureFtpMode: env.pureFtp.enabled ? 'mysql' : 'local',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // API routes
+  app.use('/api/auth', authRouter);
+  app.use('/api/dashboard', dashboardRouter);
+  app.use('/api/companies', companiesRouter);
+  app.use('/api/devices', devicesRouter);
+  app.use('/api/pureftp', pureFtpRouter);
+
+  // Serve built frontend in production (single container / PM2 VPS deploy)
+  const frontendDist = path.resolve(__dirname, '../../frontend/dist');
+  if (fs.existsSync(frontendDist)) {
+    app.use(express.static(frontendDist));
+    app.get('*', (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith('/api')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  }
+
+  // Global error handler
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[API Error]', err);
+    res.status(500).json({ error: 'Erro interno no servidor.' });
+  });
+
+  // Initial backup scan + periodic interval
+  scanBackups().catch((err) => console.error('[BackupScanner]', err));
+  if (env.backup.scanIntervalMinutes > 0) {
+    setInterval(() => {
+      scanBackups().catch((err) => console.error('[BackupScanner]', err));
+    }, env.backup.scanIntervalMinutes * 60 * 1000);
+  }
+
+  app.listen(env.port, () => {
+    console.log(
+      `[NetVault] API rodando em http://localhost:${env.port} (DB: ${env.db.client}, Pure-FTPd: ${env.pureFtp.enabled ? 'MySQL' : 'Local'})`
+    );
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('[NetVault] Falha crítica ao iniciar:', err);
+  process.exit(1);
+});
