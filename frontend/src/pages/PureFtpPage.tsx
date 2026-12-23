@@ -169,7 +169,7 @@ export const PureFtpPage: React.FC = () => {
 
       {/* Status Card */}
       {status && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="glass-panel rounded-2xl p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               {status.connection.ok ? (
@@ -224,7 +224,7 @@ export const PureFtpPage: React.FC = () => {
       {/* Add/Update FTP User */}
       <form
         onSubmit={handleCreateUser}
-        className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4"
+        className="glass-panel rounded-2xl p-5 space-y-4"
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <HardDrive className="h-4 w-4 text-cyan-400" />
@@ -268,7 +268,7 @@ export const PureFtpPage: React.FC = () => {
       </form>
 
       {/* Users Table */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+      <div className="glass-panel rounded-2xl overflow-hidden">
         <div className="border-b border-slate-800 px-5 py-3.5 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-white">
             Contas FTP Cadastradas ({users.length})

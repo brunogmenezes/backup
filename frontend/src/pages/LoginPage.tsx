@@ -96,17 +96,17 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4 relative overflow-hidden">
-      <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-indigo-600/15 blur-3xl" />
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-cyan-500/15 blur-3xl" />
 
-      <div className="relative w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-7 shadow-2xl backdrop-blur-md">
+      <div className="glass-panel relative w-full max-w-md rounded-2xl p-7">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-400">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-indigo-600/30 border border-cyan-400/30 text-cyan-300 shadow-[0_0_25px_rgba(34,211,238,0.2)]">
             <Server className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-bold text-white">NetSolutions Consultoria</h1>
+          <h1 className="text-xl font-bold tracking-tight text-white">NetSolutions</h1>
           <p className="mt-1 text-xs text-slate-400">
-            Gestão de Empresas, Dispositivos, Pure-FTPd & MikroTik
+            NOC • Gestão de Empresas, Dispositivos, GRE & Backups
           </p>
         </div>
 

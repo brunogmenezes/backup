@@ -78,7 +78,7 @@ export const SecurityPage: React.FC = () => {
       </div>
 
       {/* Google 2FA Card */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4">
+      <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
@@ -165,7 +165,7 @@ export const SecurityPage: React.FC = () => {
       {/* Change Password Card */}
       <form
         onSubmit={handleChangePassword}
-        className="rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4"
+        className="glass-panel rounded-2xl p-6 space-y-4"
       >
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400">

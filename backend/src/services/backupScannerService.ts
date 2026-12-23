@@ -98,6 +98,51 @@ export function resolveSafeBackupFilePath(
   return target;
 }
 
+export function findLatestBackupFilesForDevice(
+  company: { slug: string; ftp_username?: string | null; ftp_directory?: string | null },
+  device: { name: string; ip_address: string; last_backup_file?: string | null }
+): Array<BackupFileInfo & { fullPath: string }> {
+  const files = listCompanyBackupFiles(company);
+  const deviceNameNorm = normalizeToken(device.name);
+  const ipNorm = normalizeToken(device.ip_address);
+  const ipDashes = device.ip_address.replace(/\./g, '-').toLowerCase();
+
+  let matching = files.filter((file) => {
+    const lower = file.fileName.toLowerCase();
+    const norm = normalizeToken(file.fileName);
+    return (
+      (deviceNameNorm.length >= 3 && norm.includes(deviceNameNorm)) ||
+      (ipNorm.length >= 4 && norm.includes(ipNorm)) ||
+      lower.includes(ipDashes) ||
+      lower.includes(device.ip_address.toLowerCase())
+    );
+  });
+
+  if (matching.length === 0 && device.last_backup_file) {
+    const exact = files.find((f) => f.relativePath === device.last_backup_file);
+    if (exact) matching = [exact];
+  }
+
+  if (matching.length === 0) return [];
+
+  // Grab the newest file + any sibling files from the same backup run (within 5 minutes, e.g. .backup + .rsc)
+  const newestTime = new Date(matching[0].modifiedAt).getTime();
+  const WINDOW_MS = 5 * 60 * 1000;
+
+  const latestBatch = matching.filter(
+    (f) => Math.abs(newestTime - new Date(f.modifiedAt).getTime()) <= WINDOW_MS
+  );
+
+  const resolved: Array<BackupFileInfo & { fullPath: string }> = [];
+  for (const item of latestBatch) {
+    const fullPath = resolveSafeBackupFilePath(company, item.relativePath);
+    if (fullPath) {
+      resolved.push({ ...item, fullPath });
+    }
+  }
+  return resolved;
+}
+
 export async function scanBackups(companyId?: number): Promise<{
   scannedCompanies: number;
   scannedDevices: number;

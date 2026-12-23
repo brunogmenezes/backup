@@ -1,9 +1,12 @@
 import { Router, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
 import { z } from 'zod';
 import { db } from '../db/connection';
 import { env } from '../config/env';
 import { requireAuth } from '../middleware/auth';
 import { decryptSecret, encryptSecret } from '../utils/crypto';
+import { createZipBuffer } from '../utils/zip';
 import { generateMikrotikPreConfig } from '../services/mikrotikGenerator';
 import {
   buildDebianInterfacesBlock,
@@ -13,6 +16,7 @@ import {
 } from '../services/vpsGreService';
 import { discoverDeviceViaSsh } from '../services/sshDiscoveryService';
 import { checkDeviceHeartbeat } from '../services/heartbeatService';
+import { findLatestBackupFilesForDevice } from '../services/backupScannerService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -302,6 +306,53 @@ devicesRouter.post('/:id/ping', async (req: Request, res: Response) => {
     return;
   }
   res.json(result);
+});
+
+// GET /api/devices/:id/backups/latest-download (baixa o último backup em .zip — agrupa .backup + .rsc se forem do mesmo ciclo)
+devicesRouter.get('/:id/backups/latest-download', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const device = await db('devices').where({ id }).first();
+  if (!device) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+
+  const company = await db('companies').where({ id: device.company_id }).first();
+  if (!company) {
+    res.status(404).json({ error: 'Empresa não encontrada.' });
+    return;
+  }
+
+  const latestFiles = findLatestBackupFilesForDevice(company, device);
+  if (latestFiles.length === 0) {
+    res.status(404).json({ error: 'Nenhum arquivo de backup encontrado para este dispositivo.' });
+    return;
+  }
+
+  // If it's a single file and already a .zip, stream it directly
+  if (latestFiles.length === 1 && path.extname(latestFiles[0].fileName).toLowerCase() === '.zip') {
+    res.download(latestFiles[0].fullPath, latestFiles[0].fileName);
+    return;
+  }
+
+  // Package latest backup file(s) (e.g. .backup + .rsc) into a single clean .zip archive
+  const safeName = String(device.name || 'device')
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .replace(/-+/g, '-');
+  const datePart = latestFiles[0].modifiedAt.slice(0, 10);
+  const zipName = `${safeName}_backup_${datePart}.zip`;
+
+  const entries = latestFiles.map((f) => ({
+    name: f.fileName,
+    data: fs.readFileSync(f.fullPath),
+    modifiedAt: new Date(f.modifiedAt),
+  }));
+
+  const zipBuffer = createZipBuffer(entries);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${zipName}"`);
+  res.setHeader('Content-Length', String(zipBuffer.length));
+  res.send(zipBuffer);
 });
 
 // POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)

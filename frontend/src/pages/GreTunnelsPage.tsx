@@ -119,7 +119,7 @@ export const GreTunnelsPage: React.FC = () => {
       )}
 
       {data && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             {data.manageEnabled ? (
               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
@@ -146,7 +146,7 @@ export const GreTunnelsPage: React.FC = () => {
       {/* Quick Create Tunnel Form */}
       <form
         onSubmit={handleCreate}
-        className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4"
+        className="glass-panel rounded-2xl p-5 space-y-4"
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <Network className="h-4 w-4 text-cyan-400" />
@@ -206,7 +206,7 @@ export const GreTunnelsPage: React.FC = () => {
       </form>
 
       {/* Tunnels Table */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+      <div className="glass-panel rounded-2xl overflow-hidden">
         {loading ? (
           <div className="py-12 text-center text-sm text-slate-400">
             Lendo interfaces da VPS...
@@ -237,14 +237,13 @@ export const GreTunnelsPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                        title={t.isUp ? 'Interface UP' : 'Interface DOWN'}
+                        className={`inline-block h-2.5 w-2.5 rounded-full ${
                           t.isUp
-                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                            : 'bg-slate-800 text-slate-400 border-slate-700'
+                            ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+                            : 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.9)]'
                         }`}
-                      >
-                        {t.isUp ? 'UP' : 'DOWN'}
-                      </span>
+                      />
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-cyan-300">
                       {t.address || '—'}

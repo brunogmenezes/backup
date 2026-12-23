@@ -65,7 +65,7 @@ export const CompaniesPage: React.FC = () => {
             setEditing(null);
             setModalOpen(true);
           }}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(34,211,238,0.2)] hover:brightness-110 transition-all cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           Nova Empresa
@@ -99,7 +99,7 @@ export const CompaniesPage: React.FC = () => {
           {companies.map((c) => (
             <div
               key={c.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900 p-5 hover:border-slate-700 transition-colors"
+              className="glass-panel flex flex-col justify-between rounded-2xl p-5 hover:border-cyan-400/30 transition-all"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -151,12 +151,12 @@ export const CompaniesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-5 pt-4 border-t border-slate-800">
+              <div className="mt-5 pt-4 border-t border-white/[0.06]">
                 <Link
                   to={`/companies/${c.id}`}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 py-2 text-xs font-semibold text-white hover:bg-indigo-600 transition-colors"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] py-2 text-xs font-semibold text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-200 hover:border-cyan-400/30 transition-all"
                 >
-                  Entrar na Empresa
+                  Acessar Empresa
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
