@@ -335,6 +335,14 @@ export interface DeviceFirmwareAdvisory {
     fixedIn: string;
     releaseDate: string | null;
     summary: string;
+    title?: string | null;
+    description?: string | null;
+    severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+    cvssScore?: number | null;
+    cvssVector?: string | null;
+    cwe?: string | null;
+    assigner?: string | null;
+    publishedAt?: string | null;
   }>;
   securityFixCount: number;
   criticalFixCount: number;

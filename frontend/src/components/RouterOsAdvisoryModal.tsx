@@ -28,6 +28,50 @@ export const RouterOsAdvisoryModal: React.FC<RouterOsAdvisoryModalProps> = ({
     advisory: DeviceFirmwareAdvisory;
   } | null>(null);
   const [activeTab, setActiveTab] = useState<'security' | 'bugs' | 'releases'>('security');
+  const [expandedCves, setExpandedCves] = useState<Record<string, boolean>>({});
+
+  const describeCvssVector = (vector?: string | null): string => {
+    if (!vector) return '';
+    const parts: string[] = [];
+    if (vector.includes('AV:N')) parts.push('Acesso: Remoto (Rede)');
+    else if (vector.includes('AV:A')) parts.push('Acesso: Rede Adjacente');
+    else if (vector.includes('AV:L')) parts.push('Acesso: Local');
+    if (vector.includes('PR:N')) parts.push('Sem autenticação');
+    else if (vector.includes('PR:L')) parts.push('Requer login básico');
+    else if (vector.includes('PR:H')) parts.push('Requer privilégio admin');
+    return parts.join(' • ');
+  };
+
+  const severityBadge = (severity?: string, score?: number | null) => {
+    const scoreStr = typeof score === 'number' ? ` ${score.toFixed(1)}` : '';
+    switch (severity) {
+      case 'CRITICAL':
+        return {
+          label: `CRÍTICA${scoreStr}`,
+          cls: 'border-rose-500/45 bg-rose-500/15 text-rose-400',
+        };
+      case 'HIGH':
+        return {
+          label: `ALTA${scoreStr}`,
+          cls: 'border-orange-500/45 bg-orange-500/15 text-orange-400',
+        };
+      case 'MEDIUM':
+        return {
+          label: `MÉDIA${scoreStr}`,
+          cls: 'border-amber-500/45 bg-amber-500/15 text-amber-400',
+        };
+      case 'LOW':
+        return {
+          label: `BAIXA${scoreStr}`,
+          cls: 'border-sky-500/40 bg-sky-500/10 text-sky-400',
+        };
+      default:
+        return {
+          label: 'CVSS em análise',
+          cls: 'border-slate-700 bg-slate-800/70 text-slate-400',
+        };
+    }
+  };
 
   useEffect(() => {
     if (!deviceId) {
@@ -235,32 +279,92 @@ export const RouterOsAdvisoryModal: React.FC<RouterOsAdvisoryModalProps> = ({
                           {adv.cves.length} CVE(s) conhecido(s) presente(s) nesta versão
                         </span>
                       </div>
-                      <div className="space-y-2">
-                        {adv.cves.map((c) => (
-                          <div
-                            key={c.cve}
-                            className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-rose-500/20 bg-slate-950/60 px-3 py-2 text-xs"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <a
-                                  href={`https://nvd.nist.gov/vuln/detail/${c.cve}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 font-mono font-bold text-rose-400 hover:underline"
-                                >
-                                  {c.cve}
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                                <span className="rounded-md bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                      <div className="space-y-2.5">
+                        {adv.cves.map((c) => {
+                          const sev = severityBadge(c.severity, c.cvssScore);
+                          const vectorHint = describeCvssVector(c.cvssVector);
+                          const isExpanded = Boolean(expandedCves[c.cve]);
+                          const cleanDesc = (c.description || '')
+                            .replace(
+                              /^In the Linux kernel, the following vulnerability has been resolved:\s*/i,
+                              ''
+                            )
+                            .trim();
+                          const isLongDesc = cleanDesc.length > 260;
+
+                          return (
+                            <div
+                              key={c.cve}
+                              className="rounded-xl border border-rose-500/20 bg-slate-950/70 px-3.5 py-3 text-xs space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <a
+                                    href={`https://nvd.nist.gov/vuln/detail/${c.cve}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 font-mono text-[13px] font-bold text-rose-400 hover:underline"
+                                  >
+                                    {c.cve}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                  <span
+                                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold ${sev.cls}`}
+                                  >
+                                    {sev.label}
+                                  </span>
+                                  {c.assigner && (
+                                    <span className="rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
+                                      Origem: {c.assigner}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <span className="rounded-md bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 font-mono text-[10px] text-emerald-400">
                                   Corrigido na v{c.fixedIn}
                                   {c.releaseDate ? ` (${c.releaseDate})` : ''}
                                 </span>
                               </div>
-                              <p className="mt-1 text-slate-300">{c.summary}</p>
+
+                              {(c.cwe || vectorHint) && (
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+                                  {c.cwe && <span className="font-medium text-amber-300">{c.cwe}</span>}
+                                  {vectorHint && <span>{vectorHint}</span>}
+                                </div>
+                              )}
+
+                              {c.title && (
+                                <p className="font-semibold text-white leading-snug">
+                                  {c.title}
+                                </p>
+                              )}
+
+                              {cleanDesc ? (
+                                <div className="text-slate-300 leading-relaxed whitespace-pre-line">
+                                  {isLongDesc && !isExpanded
+                                    ? `${cleanDesc.slice(0, 260)}...`
+                                    : cleanDesc}
+                                  {isLongDesc && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedCves((prev) => ({
+                                          ...prev,
+                                          [c.cve]: !prev[c.cve],
+                                        }))
+                                      }
+                                      className="ml-1.5 font-medium text-indigo-400 hover:underline cursor-pointer"
+                                    >
+                                      {isExpanded ? 'Mostrar menos' : 'Ver detalhes completos'}
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-slate-400">{c.summary}</p>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}

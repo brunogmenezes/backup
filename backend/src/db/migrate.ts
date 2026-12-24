@@ -339,6 +339,24 @@ export async function runMigrations(): Promise<void> {
     });
   }
 
+  // 13. Enriched CVE Details cache (from MITRE CVE 5.2 / NVD)
+  const hasCveDetails = await db.schema.hasTable('cve_details');
+  if (!hasCveDetails) {
+    await db.schema.createTable('cve_details', (table) => {
+      table.increments('id').primary();
+      table.string('cve_id', 32).notNullable().unique();
+      table.string('title', 255).nullable();
+      table.text('description').nullable();
+      table.string('severity', 24).nullable(); // CRITICAL | HIGH | MEDIUM | LOW | UNKNOWN
+      table.float('cvss_score').nullable();
+      table.string('cvss_vector', 120).nullable();
+      table.string('cwe', 180).nullable();
+      table.string('assigner', 80).nullable();
+      table.string('published_at', 40).nullable();
+      table.string('fetched_at', 40).notNullable();
+    });
+  }
+
   // Seed default admin user if table is empty
   const existingUsers = await db('users').count<{ count: number | string }>('id as count').first();
   const totalUsers = Number(existingUsers?.count ?? 0);

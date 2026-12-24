@@ -411,6 +411,9 @@ html[data-theme="light"] .text-amber-400,
 html[data-theme="light"] .text-amber-200 {
   color: #b45309 !important;
 }
+html[data-theme="light"] .text-orange-400 {
+  color: #c2410c !important;
+}
 html[data-theme="light"] .text-rose-300,
 html[data-theme="light"] .text-rose-400,
 html[data-theme="light"] .text-rose-200 {

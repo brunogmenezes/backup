@@ -25,6 +25,21 @@ export interface DeviceAdvisoryFix {
   category: 'security' | 'critical' | 'network' | 'other';
 }
 
+export interface EnrichedCveItem {
+  cve: string;
+  fixedIn: string;
+  releaseDate: string | null;
+  summary: string;
+  title: string | null;
+  description: string | null;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+  cvssScore: number | null;
+  cvssVector: string | null;
+  cwe: string | null;
+  assigner: string | null;
+  publishedAt: string | null;
+}
+
 export interface DeviceFirmwareAdvisory {
   deviceId: number;
   companyId: number;
@@ -42,7 +57,7 @@ export interface DeviceFirmwareAdvisory {
   status: 'up_to_date' | 'outdated' | 'vulnerable' | 'unknown';
   isLegacyV6: boolean;
   versionsBehind: number;
-  cves: Array<{ cve: string; fixedIn: string; releaseDate: string | null; summary: string }>;
+  cves: EnrichedCveItem[];
   securityFixCount: number;
   criticalFixCount: number;
   networkFixCount: number;
@@ -383,6 +398,216 @@ async function upsertReleaseRecord(params: {
   }
 }
 
+interface CveDetailRow {
+  cveId: string;
+  title: string | null;
+  description: string | null;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+  cvssScore: number | null;
+  cvssVector: string | null;
+  cwe: string | null;
+  assigner: string | null;
+  publishedAt: string | null;
+}
+
+function normalizeSeverity(raw: string | null | undefined, score: number | null): CveDetailRow['severity'] {
+  const up = String(raw || '').toUpperCase();
+  if (up === 'CRITICAL' || up === 'HIGH' || up === 'MEDIUM' || up === 'LOW') {
+    return up;
+  }
+  if (score !== null) {
+    if (score >= 9.0) return 'CRITICAL';
+    if (score >= 7.0) return 'HIGH';
+    if (score >= 4.0) return 'MEDIUM';
+    if (score > 0) return 'LOW';
+  }
+  return 'UNKNOWN';
+}
+
+function extractCvssFromMetrics(metrics: unknown): {
+  score: number | null;
+  severity: string | null;
+  vector: string | null;
+} {
+  if (!Array.isArray(metrics)) return { score: null, severity: null, vector: null };
+  for (const m of metrics as Array<Record<string, unknown>>) {
+    const cvss =
+      (m.cvssV3_1 as Record<string, unknown> | undefined) ||
+      (m.cvssV3_0 as Record<string, unknown> | undefined) ||
+      (m.cvssV4_0 as Record<string, unknown> | undefined) ||
+      (m.cvssV2_0 as Record<string, unknown> | undefined);
+    if (cvss && typeof cvss.baseScore === 'number') {
+      return {
+        score: cvss.baseScore,
+        severity: cvss.baseSeverity ? String(cvss.baseSeverity) : null,
+        vector: cvss.vectorString ? String(cvss.vectorString) : null,
+      };
+    }
+  }
+  return { score: null, severity: null, vector: null };
+}
+
+async function fetchSingleCveFromMitre(cveId: string): Promise<CveDetailRow | null> {
+  try {
+    const raw = await httpGetText(
+      `https://cveawg.mitre.org/api/cve/${encodeURIComponent(cveId)}`,
+      8000
+    );
+    const json = JSON.parse(raw) as Record<string, unknown>;
+    const meta = (json.cveMetadata || {}) as Record<string, unknown>;
+    const containers = (json.containers || {}) as Record<string, unknown>;
+    const cna = (containers.cna || {}) as Record<string, unknown>;
+    const adpList = Array.isArray(containers.adp)
+      ? (containers.adp as Array<Record<string, unknown>>)
+      : [];
+
+    const descriptions = Array.isArray(cna.descriptions)
+      ? (cna.descriptions as Array<Record<string, unknown>>)
+      : [];
+    const enDesc =
+      descriptions.find((d) => String(d.lang || '').startsWith('en')) || descriptions[0];
+    const description = enDesc?.value ? String(enDesc.value).trim() : null;
+
+    let title = cna.title ? String(cna.title).trim() : null;
+    if (!title && description) {
+      const firstLine = description
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(
+          (l) =>
+            l.length > 0 &&
+            !/^in the linux kernel, the following vulnerability has been resolved:?$/i.test(l)
+        );
+      if (firstLine) {
+        title = firstLine.length > 180 ? `${firstLine.slice(0, 177)}...` : firstLine;
+      }
+    }
+
+    let cvss = extractCvssFromMetrics(cna.metrics);
+    if (cvss.score === null) {
+      for (const adp of adpList) {
+        const found = extractCvssFromMetrics(adp.metrics);
+        if (found.score !== null) {
+          cvss = found;
+          break;
+        }
+      }
+    }
+
+    let cwe: string | null = null;
+    const allProblemTypes = [
+      ...(Array.isArray(cna.problemTypes) ? (cna.problemTypes as Array<Record<string, unknown>>) : []),
+      ...adpList.flatMap((a) =>
+        Array.isArray(a.problemTypes) ? (a.problemTypes as Array<Record<string, unknown>>) : []
+      ),
+    ];
+    for (const pt of allProblemTypes) {
+      const ptDescs = Array.isArray(pt.descriptions)
+        ? (pt.descriptions as Array<Record<string, unknown>>)
+        : [];
+      for (const pd of ptDescs) {
+        const descStr = pd.description ? String(pd.description).trim() : '';
+        const cweId = pd.cweId ? String(pd.cweId).trim() : '';
+        if (descStr || cweId) {
+          cwe = cweId && !descStr.includes(cweId) ? `${cweId} ${descStr}`.trim() : descStr || cweId;
+          break;
+        }
+      }
+      if (cwe) break;
+    }
+
+    const assigner = meta.assignerShortName ? String(meta.assignerShortName) : null;
+    const publishedAt = meta.datePublished ? String(meta.datePublished).slice(0, 10) : null;
+
+    return {
+      cveId,
+      title: title ? title.slice(0, 250) : null,
+      description,
+      severity: normalizeSeverity(cvss.severity, cvss.score),
+      cvssScore: cvss.score,
+      cvssVector: cvss.vector,
+      cwe: cwe ? cwe.slice(0, 175) : null,
+      assigner: assigner ? assigner.slice(0, 75) : null,
+      publishedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureCveDetailsCached(
+  cveIds: string[]
+): Promise<Map<string, CveDetailRow>> {
+  const unique = [...new Set(cveIds.map((c) => c.toUpperCase()))];
+  const map = new Map<string, CveDetailRow>();
+  if (unique.length === 0) return map;
+
+  const existingRows = await db('cve_details').whereIn('cve_id', unique).select('*');
+  const staleThreshold = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const toFetch: string[] = [];
+
+  for (const row of existingRows) {
+    const item: CveDetailRow = {
+      cveId: String(row.cve_id),
+      title: row.title ? String(row.title) : null,
+      description: row.description ? String(row.description) : null,
+      severity: normalizeSeverity(row.severity, row.cvss_score ?? null),
+      cvssScore:
+        row.cvss_score !== null && row.cvss_score !== undefined ? Number(row.cvss_score) : null,
+      cvssVector: row.cvss_vector ? String(row.cvss_vector) : null,
+      cwe: row.cwe ? String(row.cwe) : null,
+      assigner: row.assigner ? String(row.assigner) : null,
+      publishedAt: row.published_at ? String(row.published_at) : null,
+    };
+    map.set(item.cveId, item);
+
+    // Re-check once a week if CVSS score was still pending when first fetched
+    const fetchedMs = row.fetched_at ? new Date(String(row.fetched_at)).getTime() : 0;
+    if (item.cvssScore === null && fetchedMs < staleThreshold) {
+      toFetch.push(item.cveId);
+    }
+  }
+
+  for (const cveId of unique) {
+    if (!map.has(cveId)) toFetch.push(cveId);
+  }
+
+  // Fetch missing CVEs from MITRE CVE 5.2 API in gentle batches of 5
+  const BATCH = 5;
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < toFetch.length; i += BATCH) {
+    const batch = toFetch.slice(i, i + BATCH);
+    await Promise.all(
+      batch.map(async (cveId) => {
+        const fetched = await fetchSingleCveFromMitre(cveId);
+        if (!fetched) return;
+        map.set(cveId, fetched);
+
+        const payload = {
+          cve_id: cveId,
+          title: fetched.title,
+          description: fetched.description,
+          severity: fetched.severity,
+          cvss_score: fetched.cvssScore,
+          cvss_vector: fetched.cvssVector,
+          cwe: fetched.cwe,
+          assigner: fetched.assigner,
+          published_at: fetched.publishedAt,
+          fetched_at: nowIso,
+        };
+        const exists = await db('cve_details').where({ cve_id: cveId }).first();
+        if (exists) {
+          await db('cve_details').where({ id: exists.id }).update(payload);
+        } else {
+          await db('cve_details').insert(payload);
+        }
+      })
+    );
+  }
+
+  return map;
+}
+
 let syncInFlight: Promise<{
   ok: boolean;
   latestV7Version: string | null;
@@ -585,6 +810,23 @@ export async function syncMikrotikChangelogs(): Promise<{
         );
       }
 
+      // Enrich all CVEs found in cached releases via MITRE CVE API (cached in cve_details)
+      const allRelCvesRows = await db('mikrotik_releases')
+        .whereNotNull('cves_json')
+        .select('cves_json');
+      const allCveIds: string[] = [];
+      for (const r of allRelCvesRows) {
+        try {
+          const arr = JSON.parse(String(r.cves_json)) as string[];
+          allCveIds.push(...arr);
+        } catch {
+          // ignore
+        }
+      }
+      if (allCveIds.length > 0) {
+        await ensureCveDetailsCached(allCveIds);
+      }
+
       // Update singleton sync state
       const stateRow = await db('mikrotik_sync_state').where({ id: 1 }).first();
       const statePayload = {
@@ -718,7 +960,8 @@ function evaluateDevice(
   deviceRow: Record<string, unknown>,
   syncState: MikrotikSyncState,
   releases: CachedRelease[],
-  includeDetails: boolean
+  includeDetails: boolean,
+  cveDetailsMap?: Map<string, CveDetailRow>
 ): DeviceFirmwareAdvisory {
   const rawVer = String(deviceRow.firmware_version || '').trim();
   const installedVersion = extractRouterOsVersion(rawVer);
@@ -770,10 +1013,7 @@ function evaluateDevice(
 
   const isOutdated = compareVersions(latestBranchVersion, installedVersion) > 0;
 
-  const cveMap = new Map<
-    string,
-    { cve: string; fixedIn: string; releaseDate: string | null; summary: string }
-  >();
+  const cveMap = new Map<string, EnrichedCveItem>();
   const securityFixes: DeviceAdvisoryFix[] = [];
   const criticalFixes: DeviceAdvisoryFix[] = [];
   const networkFixes: DeviceAdvisoryFix[] = [];
@@ -799,11 +1039,20 @@ function evaluateDevice(
       });
       for (const cve of f.cves) {
         if (!cveMap.has(cve)) {
+          const det = cveDetailsMap?.get(cve);
           cveMap.set(cve, {
             cve,
             fixedIn: rel.version,
             releaseDate: rel.releaseDate,
             summary: `${f.module} - ${f.text}`,
+            title: det?.title ?? null,
+            description: det?.description ?? null,
+            severity: det?.severity ?? 'UNKNOWN',
+            cvssScore: det?.cvssScore ?? null,
+            cvssVector: det?.cvssVector ?? null,
+            cwe: det?.cwe ?? null,
+            assigner: det?.assigner ?? null,
+            publishedAt: det?.publishedAt ?? null,
           });
         }
       }
@@ -1004,9 +1253,14 @@ export async function getDeviceAdvisoryDetail(
     releases = reloaded.releases;
   }
 
+  const firstPass = evaluateDevice(row, syncState, releases, true);
+  // Ensure every CVE affecting this device has its full MITRE/CVSS description cached & attached
+  const cveIds = firstPass.cves.map((c) => c.cve);
+  const cveDetailsMap = await ensureCveDetailsCached(cveIds);
+
   return {
     syncState,
-    advisory: evaluateDevice(row, syncState, releases, true),
+    advisory: evaluateDevice(row, syncState, releases, true, cveDetailsMap),
   };
 }
 
