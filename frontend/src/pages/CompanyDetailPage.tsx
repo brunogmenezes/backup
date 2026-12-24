@@ -17,11 +17,14 @@ import {
   Router,
   FileArchive,
   Activity,
+  History,
+  AlertTriangle,
 } from 'lucide-react';
 import { apiDownloadFile, apiFetch } from '../api/client';
 import { BackupFileInfo, Company, Device } from '../types';
 import { DeviceModal } from '../components/DeviceModal';
 import { MikrotikPreConfigModal } from '../components/MikrotikPreConfigModal';
+import { DeviceHistoryModal } from '../components/DeviceHistoryModal';
 
 interface CompanyDetailResponse {
   company: Company;
@@ -90,6 +93,7 @@ export const CompanyDetailPage: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState('');
   const [scanning, setScanning] = useState(false);
   const [pingingAll, setPingingAll] = useState(false);
+  const [auditingAll, setAuditingAll] = useState(false);
   const [pingingDeviceId, setPingingDeviceId] = useState<number | null>(null);
   const [downloadingDeviceId, setDownloadingDeviceId] = useState<number | null>(null);
   const [toast, setToast] = useState('');
@@ -97,6 +101,7 @@ export const CompanyDetailPage: React.FC = () => {
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [preConfigDevice, setPreConfigDevice] = useState<Device | null>(null);
+  const [historyDevice, setHistoryDevice] = useState<Device | null>(null);
 
   const loadDetail = async () => {
     try {
@@ -140,6 +145,24 @@ export const CompanyDetailPage: React.FC = () => {
       await loadDetail();
     } finally {
       setPingingAll(false);
+    }
+  };
+
+  const handleAuditAllCompany = async () => {
+    setAuditingAll(true);
+    try {
+      const res = await apiFetch<{
+        checked: number;
+        ok: number;
+        changed: number;
+        errors: number;
+      }>(`/companies/${id}/ssh-audit`, { method: 'POST' });
+      showToast(
+        `Checagem SSH concluída: ${res.checked} dispositivo(s), ${res.changed} mudança(s), ${res.errors} erro(s).`
+      );
+      await loadDetail();
+    } finally {
+      setAuditingAll(false);
     }
   };
 
@@ -196,6 +219,7 @@ export const CompanyDetailPage: React.FC = () => {
   }
 
   const { company, devices, backupFiles, ftpServer } = data;
+  const devicesWithChanges = devices.filter((d) => d.hasUnseenChanges);
 
   return (
     <div className="space-y-6">
@@ -235,6 +259,14 @@ export const CompanyDetailPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={handleAuditAllCompany}
+            disabled={auditingAll}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3.5 py-2 text-xs font-medium text-amber-300 hover:bg-amber-500/15 disabled:opacity-50 transition-all cursor-pointer"
+          >
+            <History className={`h-3.5 w-3.5 ${auditingAll ? 'animate-spin' : ''}`} />
+            {auditingAll ? 'Checando SSH...' : 'Checar SSH'}
+          </button>
+          <button
             onClick={handlePingAllCompany}
             disabled={pingingAll}
             className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3.5 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/15 disabled:opacity-50 transition-all cursor-pointer"
@@ -264,8 +296,37 @@ export const CompanyDetailPage: React.FC = () => {
       </div>
 
       {toast && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+        <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-200">
           {toast}
+        </div>
+      )}
+
+      {/* Unseen SSH Changes Alert Banner */}
+      {devicesWithChanges.length > 0 && (
+        <div className="rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-amber-200">
+                Mudanças detectadas via checagem SSH em {devicesWithChanges.length} dispositivo(s)
+              </p>
+              <p className="text-[11px] text-amber-300/80">
+                Clique no ícone de histórico do equipamento para revisar o antes e depois das alterações.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {devicesWithChanges.map((d) => (
+              <button
+                key={d.id}
+                onClick={() => setHistoryDevice(d)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+              >
+                <History className="h-3.5 w-3.5" />
+                {d.name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -585,8 +646,26 @@ export const CompanyDetailPage: React.FC = () => {
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1">
                             <button
+                              onClick={() => setHistoryDevice(d)}
+                              title={
+                                d.hasUnseenChanges
+                                  ? 'Alerta: mudanças detectadas via SSH! Clique para abrir o histórico'
+                                  : 'Histórico de checagens e mudanças SSH'
+                              }
+                              className={`relative rounded-lg p-1.5 transition-colors cursor-pointer ${
+                                d.hasUnseenChanges
+                                  ? 'text-amber-300 bg-amber-500/15 hover:bg-amber-500/25'
+                                  : 'text-slate-400 hover:bg-white/[0.08] hover:text-amber-300'
+                              }`}
+                            >
+                              <History className="h-4 w-4" />
+                              {d.hasUnseenChanges && (
+                                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.95)]" />
+                              )}
+                            </button>
+                            <button
                               onClick={() => setPreConfigDevice(d)}
-                              title="Pré-Config MikroTik (.rsc / GRE VPS)"
+                              title="Pré-Config (MikroTik / Huawei / GRE VPS)"
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-cyan-500/15 hover:text-cyan-300 transition-colors cursor-pointer"
                             >
                               <Terminal className="h-4 w-4" />
@@ -694,6 +773,13 @@ export const CompanyDetailPage: React.FC = () => {
         company={company}
         ftpServer={ftpServer}
         onClose={() => setPreConfigDevice(null)}
+      />
+
+      <DeviceHistoryModal
+        open={Boolean(historyDevice)}
+        device={historyDevice}
+        onClose={() => setHistoryDevice(null)}
+        onUpdated={loadDetail}
       />
     </div>
   );

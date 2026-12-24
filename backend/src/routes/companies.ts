@@ -16,6 +16,7 @@ import {
 } from '../services/backupScannerService';
 import { checkAllHeartbeats } from '../services/heartbeatService';
 import { suggestNextGreInterfaceName } from '../services/vpsGreService';
+import { auditAllDevicesViaSsh } from '../services/sshAuditService';
 
 export const companiesRouter = Router();
 companiesRouter.use(requireAuth);
@@ -147,6 +148,9 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
       lastPingMs:
         d.last_ping_ms === null || d.last_ping_ms === undefined ? null : Number(d.last_ping_ms),
       lastPingTarget: d.last_ping_target || null,
+      lastSshCheckAt: d.last_ssh_check_at || null,
+      lastSshStatus: d.last_ssh_status || null,
+      hasUnseenChanges: Boolean(d.has_unseen_changes),
       notes: String(d.notes || ''),
       createdAt: d.created_at,
       updatedAt: d.updated_at,
@@ -353,6 +357,19 @@ companiesRouter.post('/:id/ping-devices', async (req: Request, res: Response) =>
   }
 
   const summary = await checkAllHeartbeats(id);
+  res.json(summary);
+});
+
+// POST /api/companies/:id/ssh-audit
+companiesRouter.post('/:id/ssh-audit', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const existing = await db('companies').where({ id }).first();
+  if (!existing) {
+    res.status(404).json({ error: 'Empresa não encontrada.' });
+    return;
+  }
+
+  const summary = await auditAllDevicesViaSsh('manual', id);
   res.json(summary);
 });
 

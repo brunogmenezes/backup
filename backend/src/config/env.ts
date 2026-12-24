@@ -80,4 +80,8 @@ export const env = {
   heartbeat: {
     intervalMinutes: Number(process.env.HEARTBEAT_INTERVAL_MINUTES ?? 5),
   },
+
+  sshAudit: {
+    intervalMinutes: Number(process.env.SSH_AUDIT_INTERVAL_MINUTES ?? 360),
+  },
 };

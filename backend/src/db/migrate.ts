@@ -87,6 +87,9 @@ export async function runMigrations(): Promise<void> {
       table.string('last_ping_at', 40).nullable();
       table.float('last_ping_ms').nullable();
       table.string('last_ping_target', 80).nullable();
+      table.string('last_ssh_check_at', 40).nullable();
+      table.string('last_ssh_status', 16).nullable();
+      table.boolean('has_unseen_changes').notNullable().defaultTo(false);
       table.text('notes').nullable();
       table.timestamp('created_at').defaultTo(db.fn.now());
       table.timestamp('updated_at').defaultTo(db.fn.now());
@@ -110,6 +113,12 @@ export async function runMigrations(): Promise<void> {
     { name: 'last_ping_at', add: (t) => t.string('last_ping_at', 40).nullable() },
     { name: 'last_ping_ms', add: (t) => t.float('last_ping_ms').nullable() },
     { name: 'last_ping_target', add: (t) => t.string('last_ping_target', 80).nullable() },
+    { name: 'last_ssh_check_at', add: (t) => t.string('last_ssh_check_at', 40).nullable() },
+    { name: 'last_ssh_status', add: (t) => t.string('last_ssh_status', 16).nullable() },
+    {
+      name: 'has_unseen_changes',
+      add: (t) => t.boolean('has_unseen_changes').notNullable().defaultTo(false),
+    },
   ];
   for (const col of deviceExtraColumns) {
     const exists = await db.schema.hasColumn('devices', col.name);
@@ -118,7 +127,37 @@ export async function runMigrations(): Promise<void> {
     }
   }
 
-  // 4. Local Pure-FTPd mirror table (for dev/offline mode or audit)
+  // 4. SSH Audit & Change History table
+  const hasSshChecks = await db.schema.hasTable('device_ssh_checks');
+  if (!hasSshChecks) {
+    await db.schema.createTable('device_ssh_checks', (table) => {
+      table.increments('id').primary();
+      table
+        .integer('device_id')
+        .unsigned()
+        .notNullable()
+        .references('id')
+        .inTable('devices')
+        .onDelete('CASCADE');
+      table
+        .integer('company_id')
+        .unsigned()
+        .notNullable()
+        .references('id')
+        .inTable('companies')
+        .onDelete('CASCADE');
+      table.string('status', 16).notNullable(); // 'ok' | 'changed' | 'error'
+      table.string('trigger_type', 16).notNullable().defaultTo('scheduled'); // 'scheduled' | 'manual'
+      table.string('target_host', 80).nullable();
+      table.text('changes_json').nullable();
+      table.text('snapshot_json').nullable();
+      table.text('error_message').nullable();
+      table.boolean('alert_acknowledged').notNullable().defaultTo(false);
+      table.string('checked_at', 40).notNullable();
+    });
+  }
+
+  // 5. Local Pure-FTPd mirror table (for dev/offline mode or audit)
   const hasFtpMirror = await db.schema.hasTable('ftp_accounts_local');
   if (!hasFtpMirror) {
     await db.schema.createTable('ftp_accounts_local', (table) => {

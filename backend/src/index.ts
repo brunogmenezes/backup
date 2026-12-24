@@ -13,6 +13,7 @@ import { pureFtpRouter } from './routes/pureftp';
 import { greRouter } from './routes/gre';
 import { scanBackups } from './services/backupScannerService';
 import { checkAllHeartbeats } from './services/heartbeatService';
+import { auditAllDevicesViaSsh } from './services/sshAuditService';
 
 async function bootstrap() {
   await runMigrations();
@@ -86,6 +87,15 @@ async function bootstrap() {
     setInterval(() => {
       checkAllHeartbeats().catch((err) => console.error('[Heartbeat]', err));
     }, env.heartbeat.intervalMinutes * 60 * 1000);
+  }
+
+  // Periodic SSH asset/firmware audit & change detection (default every 6h)
+  if (env.sshAudit.intervalMinutes > 0) {
+    setInterval(() => {
+      auditAllDevicesViaSsh('scheduled').catch((err) =>
+        console.error('[SshAudit]', err)
+      );
+    }, env.sshAudit.intervalMinutes * 60 * 1000);
   }
 
   app.listen(env.port, () => {

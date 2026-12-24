@@ -3,6 +3,10 @@ import { db } from '../db/connection';
 import { requireAuth } from '../middleware/auth';
 import { getPureFtpConfigSummary } from '../services/pureFtpService';
 import { checkAllHeartbeats } from '../services/heartbeatService';
+import {
+  auditAllDevicesViaSsh,
+  serializeSshCheckRow,
+} from '../services/sshAuditService';
 
 export const dashboardRouter = Router();
 dashboardRouter.use(requireAuth);
@@ -117,6 +121,30 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
     }
   }
 
+  const unseenChecksRows = await db('device_ssh_checks')
+    .select(
+      'device_ssh_checks.*',
+      'devices.name as device_name',
+      'devices.ip_address as device_ip',
+      'companies.name as company_name'
+    )
+    .join('devices', 'device_ssh_checks.device_id', 'devices.id')
+    .join('companies', 'device_ssh_checks.company_id', 'companies.id')
+    .where('device_ssh_checks.status', 'changed')
+    .andWhere('device_ssh_checks.alert_acknowledged', false)
+    .orderBy('device_ssh_checks.id', 'desc')
+    .limit(15);
+
+  const unseenChangeAlerts = unseenChecksRows.map((row) => {
+    const parsed = serializeSshCheckRow(row);
+    return {
+      ...parsed,
+      deviceName: String(row.device_name),
+      deviceIp: String(row.device_ip),
+      companyName: String(row.company_name),
+    };
+  });
+
   res.json({
     stats: {
       totalCompanies: companies.length,
@@ -130,9 +158,11 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
       onlineCount,
       offlineCount,
       unknownCount,
+      unseenChangeCount: unseenChangeAlerts.length,
     },
     pureFtp: getPureFtpConfigSummary(),
     offlineDevices: offlineDevices.slice(0, 12),
+    unseenChangeAlerts,
     alerts: alerts.slice(0, 12),
     recentCompanies: companies.slice(0, 6).map((c) => ({
       id: c.id,
@@ -148,5 +178,11 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
 // POST /api/dashboard/ping-all
 dashboardRouter.post('/ping-all', async (_req: Request, res: Response) => {
   const summary = await checkAllHeartbeats();
+  res.json(summary);
+});
+
+// POST /api/dashboard/ssh-audit-all
+dashboardRouter.post('/ssh-audit-all', async (_req: Request, res: Response) => {
+  const summary = await auditAllDevicesViaSsh('manual');
   res.json(summary);
 });

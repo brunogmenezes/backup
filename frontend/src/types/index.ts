@@ -56,6 +56,9 @@ export interface Device {
   lastPingAt: string | null;
   lastPingMs: number | null;
   lastPingTarget: string | null;
+  lastSshCheckAt: string | null;
+  lastSshStatus: 'ok' | 'changed' | 'error' | null;
+  hasUnseenChanges: boolean;
   notes: string;
   createdAt?: string;
   updatedAt?: string;
@@ -100,6 +103,42 @@ export interface ParsedVpsTunnel {
   isUp: boolean;
 }
 
+export interface DeviceFieldChange {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface SshAuditCheckRecord {
+  id: number;
+  deviceId: number;
+  companyId: number;
+  status: 'ok' | 'changed' | 'error';
+  triggerType: 'scheduled' | 'manual';
+  targetHost: string;
+  changes: DeviceFieldChange[];
+  snapshot: {
+    identity?: string;
+    brand?: string;
+    model?: string;
+    firmwareVersion?: string;
+    uptime?: string;
+    serialNumber?: string;
+    snmpCommunity?: string;
+    winboxPort?: number | null;
+  } | null;
+  errorMessage: string | null;
+  alertAcknowledged: boolean;
+  checkedAt: string;
+}
+
+export interface DashboardUnseenChangeAlert extends SshAuditCheckRecord {
+  deviceName: string;
+  deviceIp: string;
+  companyName: string;
+}
+
 export interface DashboardData {
   stats: {
     totalCompanies: number;
@@ -113,6 +152,7 @@ export interface DashboardData {
     onlineCount: number;
     offlineCount: number;
     unknownCount: number;
+    unseenChangeCount: number;
   };
   pureFtp: PureFtpConfigSummary;
   offlineDevices: Array<{
@@ -124,6 +164,7 @@ export interface DashboardData {
     hasGreVpn: boolean;
     lastPingAt: string | null;
   }>;
+  unseenChangeAlerts: DashboardUnseenChangeAlert[];
   alerts: Array<{
     id: number;
     companyId: number;

@@ -20,6 +20,10 @@ import {
 import { discoverDeviceViaSsh } from '../services/sshDiscoveryService';
 import { checkDeviceHeartbeat } from '../services/heartbeatService';
 import { findLatestBackupFilesForDevice } from '../services/backupScannerService';
+import {
+  auditDeviceViaSsh,
+  serializeSshCheckRow,
+} from '../services/sshAuditService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -88,6 +92,9 @@ function serializeDevice(d: Record<string, unknown>) {
     lastPingMs:
       d.last_ping_ms === null || d.last_ping_ms === undefined ? null : Number(d.last_ping_ms),
     lastPingTarget: d.last_ping_target || null,
+    lastSshCheckAt: d.last_ssh_check_at || null,
+    lastSshStatus: d.last_ssh_status || null,
+    hasUnseenChanges: Boolean(d.has_unseen_changes),
     notes: String(d.notes || ''),
     createdAt: d.created_at,
     updatedAt: d.updated_at,
@@ -362,6 +369,61 @@ devicesRouter.post('/:id/ping', async (req: Request, res: Response) => {
     return;
   }
   res.json(result);
+});
+
+// POST /api/devices/:id/ssh-audit (executa checagem SSH agora, atualiza campos e grava histórico)
+devicesRouter.post('/:id/ssh-audit', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const record = await auditDeviceViaSsh(id, 'manual');
+  if (!record) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+  res.json(record);
+});
+
+// GET /api/devices/:id/ssh-history (lista histórico de checagens e mudanças do dispositivo)
+devicesRouter.get('/:id/ssh-history', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const device = await db('devices').where({ id }).first();
+  if (!device) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+
+  const rows = await db('device_ssh_checks')
+    .where({ device_id: id })
+    .orderBy('id', 'desc')
+    .limit(100);
+
+  res.json({
+    deviceId: id,
+    deviceName: String(device.name),
+    hasUnseenChanges: Boolean(device.has_unseen_changes),
+    lastSshCheckAt: device.last_ssh_check_at || null,
+    lastSshStatus: device.last_ssh_status || null,
+    history: rows.map((r) => serializeSshCheckRow(r)),
+  });
+});
+
+// POST /api/devices/:id/ssh-history/ack (marca alertas de mudança deste dispositivo como ciente)
+devicesRouter.post('/:id/ssh-history/ack', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const device = await db('devices').where({ id }).first();
+  if (!device) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+
+  await db('device_ssh_checks')
+    .where({ device_id: id, alert_acknowledged: false })
+    .update({ alert_acknowledged: true });
+
+  await db('devices')
+    .where({ id })
+    .update({ has_unseen_changes: false });
+
+  res.json({ message: 'Alertas de mudança reconhecidos.' });
 });
 
 // GET /api/devices/:id/backups/latest-download (baixa o último backup em .zip — agrupa .backup + .rsc se forem do mesmo ciclo)
