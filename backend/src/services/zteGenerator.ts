@@ -38,12 +38,17 @@ export function generateZtePreConfig(opts: ZtePreConfigOptions): {
   const ftpUser = opts.ftpUser || opts.companySlug;
   const ftpPass = opts.ftpPassword || 'SENHA_FTP_AQUI';
   const scheduleTime = opts.backupScheduleTime || '03:00:00';
+  const isTitan = /titan|c600|c610|c620|c650|c680/i.test(
+    `${opts.model || ''} ${opts.deviceName || ''}`
+  );
 
   const lines: string[] = [];
   lines.push('# ============================================================================');
-  lines.push('# PRE-CONFIG OLT ZTE ZXAN (C300 / C320) — NetSolutions Consultoria');
+  lines.push(
+    `# PRE-CONFIG OLT ZTE ${isTitan ? 'TITAN (C600 / C610 / C620)' : 'ZXAN (C300 / C320)'} — NetSolutions Consultoria`
+  );
   lines.push(`# Empresa: ${opts.companyName}`);
-  lines.push(`# Dispositivo: ${opts.deviceName} (${opts.model || 'ZTE ZXAN'})`);
+  lines.push(`# Dispositivo: ${opts.deviceName} (${opts.model || (isTitan ? 'ZTE TITAN' : 'ZTE ZXAN')})`);
   lines.push(`# IP de Gestao: ${opts.deviceIp}`);
   lines.push(`# Gerado em: ${new Date().toISOString()}`);
   lines.push('# ============================================================================');
@@ -59,8 +64,13 @@ export function generateZtePreConfig(opts: ZtePreConfigOptions): {
 
   if (opts.includeAutoWrite) {
     lines.push('# 1. AUTO-WRITE DIARIO (SALVA RUNNING-CONFIG EM STARTRUN.DAT)');
-    lines.push('auto-write enable');
-    lines.push('auto-write 02:30:00 everyday');
+    if (isTitan) {
+      lines.push('auto-write enable');
+      lines.push('auto-write everyday 02:30:00');
+    } else {
+      lines.push('auto-write enable');
+      lines.push('auto-write 02:30:00 everyday');
+    }
     lines.push('');
   }
 
@@ -73,11 +83,19 @@ export function generateZtePreConfig(opts: ZtePreConfigOptions): {
 
   if (opts.includeScheduledBackup) {
     lines.push('# 3. BACKUP AUTOMATICO VIA FTP PARA O PURE-FTPD');
-    lines.push(
-      `file-server auto-backup cfg server-index 1 ftp ipaddress ${ftpHost} path ${safeDeviceToken} user ${ftpUser} password ${ftpPass}`
-    );
-    lines.push('auto-backup condition cfg-changed hold-off-time 1 max-hold-off-time 2');
-    lines.push(`# (Alternativa periodica diaria em firmwares V2.x: auto-backup period cfg ${scheduleTime} interval 24)`);
+    if (isTitan) {
+      lines.push(
+        `startrun backup-to server ${ftpHost} transport-type ftp username ${ftpUser} password ${ftpPass} path ${safeDeviceToken}`
+      );
+    } else {
+      lines.push(
+        `file-server auto-backup cfg server-index 1 ftp ipaddress ${ftpHost} path ${safeDeviceToken} user ${ftpUser} password ${ftpPass}`
+      );
+      lines.push('auto-backup condition cfg-changed hold-off-time 1 max-hold-off-time 2');
+      lines.push(
+        `# (Alternativa periodica diaria em firmwares V2.x: auto-backup period cfg ${scheduleTime} interval 24)`
+      );
+    }
     lines.push('');
   }
 
@@ -89,9 +107,15 @@ export function generateZtePreConfig(opts: ZtePreConfigOptions): {
 
   if (opts.includeScheduledBackup) {
     lines.push('# Para enviar um backup manual imediato no modo privilegiado (#), execute:');
-    lines.push(
-      `# upload cfg startrun.dat destfilename ${safeDeviceToken}_${safeIpToken}_startrun.dat ftp ipaddress ${ftpHost} path ${safeDeviceToken} user ${ftpUser} password ${ftpPass}`
-    );
+    if (isTitan) {
+      lines.push(
+        `# copy ftp root: /datadisk0/DATA0/startrun.dat //${ftpHost}/${safeDeviceToken}/${safeDeviceToken}_${safeIpToken}_startrun.dat@${ftpUser}:${ftpPass}`
+      );
+    } else {
+      lines.push(
+        `# file upload cfg-startup startrun.dat ftp ipaddress ${ftpHost} path ${safeDeviceToken} user ${ftpUser} password ${ftpPass}`
+      );
+    }
   }
 
   return {

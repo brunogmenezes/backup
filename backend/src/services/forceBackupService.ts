@@ -624,39 +624,46 @@ function runZteForceBackupSsh(params: {
           stream.write('terminal length 0\n');
           await sleep(300);
 
-          // On ZTE TITAN (C600/C610/C620/C650), `write` can take 40-60s+ and block SSH;
-          // upload existing startrun.dat directly so Force Backup finishes in seconds!
+          // On ZTE TITAN (C600/C610/C620/C650), `write` can take 40-60s+ and block SSH,
+          // and FTP upload uses `copy ftp root: /datadisk0/DATA0/startrun.dat //HOST/path/file@user:pass`
           const isTitan = /TITAN\s+series|C600|C610|C620|C650|C680/i.test(buffer);
-          if (!isTitan) {
+          let upOut = '';
+
+          if (isTitan) {
+            const titanCmd = `copy ftp root: /datadisk0/DATA0/startrun.dat //${params.ftpHost}/${params.ftpSubdir}/${params.destFileName}@${params.ftpUser}:${params.ftpPassword}`;
+            const upStart = buffer.length;
+            stream.write(`${titanCmd}\n`);
+            upOut = await waitPrompt(upStart, 25000);
+          } else {
             const writeStart = buffer.length;
             stream.write('write\n');
             await waitPrompt(writeStart, 20000);
-          }
 
-          const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
-          const up1Start = buffer.length;
-          stream.write(`${cmd1}\n`);
-          let upOut = await waitPrompt(up1Start, 20000);
+            const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
+            const up1Start = buffer.length;
+            stream.write(`${cmd1}\n`);
+            upOut = await waitPrompt(up1Start, 20000);
 
-          if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
-            const cmd2 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
-            const up2Start = buffer.length;
-            stream.write(`${cmd2}\n`);
-            upOut = await waitPrompt(up2Start, 14000);
-          }
+            if (/(%Error\s+20202|%Error\s+140303|Invalid input|Unrecognized)/i.test(upOut)) {
+              const cmd2 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
+              const up2Start = buffer.length;
+              stream.write(`${cmd2}\n`);
+              upOut = await waitPrompt(up2Start, 14000);
+            }
 
-          if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
-            const up3Start = buffer.length;
-            stream.write('configure terminal\n');
-            await sleep(350);
-            stream.write(
-              `file-server manual-backup cfg server-index 1 ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}\n`
-            );
-            await sleep(500);
-            stream.write('end\n');
-            await sleep(350);
-            stream.write('manual-backup cfg\n');
-            upOut = await waitPrompt(up3Start, 14000);
+            if (/(%Error\s+20202|%Error\s+140303|Invalid input|Unrecognized)/i.test(upOut)) {
+              const up3Start = buffer.length;
+              stream.write('configure terminal\n');
+              await sleep(350);
+              stream.write(
+                `file-server manual-backup cfg server-index 1 ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}\n`
+              );
+              await sleep(500);
+              stream.write('end\n');
+              await sleep(350);
+              stream.write('manual-backup cfg\n');
+              upOut = await waitPrompt(up3Start, 14000);
+            }
           }
 
           try {

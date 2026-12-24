@@ -64,7 +64,6 @@ function buildSshConfig(params: {
     username: params.username,
     password: params.password,
     readyTimeout: 12000,
-    keepaliveInterval: 15000,
     tryKeyboard: true,
     algorithms: {
       kex: [
