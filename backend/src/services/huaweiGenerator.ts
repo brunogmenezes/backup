@@ -84,7 +84,10 @@ export function generateHuaweiPreConfig(opts: HuaweiPreConfigOptions): {
   lines.push('');
 
   const needsSystemView =
-    opts.includeIdentityAndClock || opts.includeSnmp || opts.includeGreVpn;
+    opts.includeIdentityAndClock ||
+    opts.includeSnmp ||
+    opts.includeGreVpn ||
+    opts.includeScheduledBackup;
 
   if (needsSystemView) {
     lines.push('system-view');
@@ -127,17 +130,12 @@ export function generateHuaweiPreConfig(opts: HuaweiPreConfigOptions): {
     lines.push(` source ${sourceIp}`);
     lines.push(` destination ${destIp}`);
     lines.push(' undo shutdown');
+    lines.push(' quit');
     lines.push('#');
     lines.push('');
   }
 
-  if (needsSystemView) {
-    lines.push('commit');
-    lines.push('return');
-    lines.push('');
-  }
-
-  // 4. Backup agendado automatico para o Pure-FTPd (user-view)
+  // 4. Backup agendado automatico para o Pure-FTPd (system-view no VRPv8 NE40/NE8000)
   if (opts.includeScheduledBackup) {
     const ftpHost = opts.ftpHost || '45.224.128.87';
     const ftpPort = opts.ftpPort || 21;
@@ -146,13 +144,19 @@ export function generateHuaweiPreConfig(opts: HuaweiPreConfigOptions): {
     const intervalMin = intervalToMinutes(opts.backupInterval || '1d');
 
     lines.push('# 4. BACKUP AGENDADO AUTOMATICO VIA FTP (PURE-FTPD)');
-    lines.push('# Executar em user-view (<HOSTNAME>) — VRP encripta a senha automaticamente ao aplicar');
+    lines.push('# Executar em system-view ([~HOSTNAME]) — VRP encripta a senha automaticamente no commit');
     lines.push('#');
     lines.push(`set save-configuration interval ${intervalMin} delay 1`);
     lines.push(
       `set save-configuration backup-to-server server ${ftpHost} transport-type ftp port ${ftpPort} user ${ftpUser} password ${ftpPass}`
     );
     lines.push('#');
+    lines.push('');
+  }
+
+  if (needsSystemView) {
+    lines.push('commit');
+    lines.push('return');
     lines.push('save');
   }
 

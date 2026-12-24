@@ -236,7 +236,13 @@ function deployToHuawei(conn: Client, params: SshDeployParams): Promise<SshDeplo
           // Handle `save` confirmation prompt: "Are you sure to continue?[Y/N]:"
           if (/\[Y\/N\]\s*:?\s*$/i.test(buffer.slice(-80))) {
             stream.write('y\n');
-            await sleep(1500);
+            // Wait up to 6s for NE40/NE8000 to finish writing configuration to flash
+            for (let attempt = 0; attempt < 12; attempt++) {
+              await sleep(500);
+              if (/<[A-Za-z0-9_.-]{2,64}>\s*$/m.test(buffer.slice(-120))) {
+                break;
+              }
+            }
           }
         }
 
