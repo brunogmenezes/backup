@@ -624,14 +624,19 @@ function runZteForceBackupSsh(params: {
           stream.write('terminal length 0\n');
           await sleep(300);
 
-          const writeStart = buffer.length;
-          stream.write('write\n');
-          await waitPrompt(writeStart, 35000);
+          // On ZTE TITAN (C600/C610/C620/C650), `write` can take 40-60s+ and block SSH;
+          // upload existing startrun.dat directly so Force Backup finishes in seconds!
+          const isTitan = /TITAN\s+series|C600|C610|C620|C650|C680/i.test(buffer);
+          if (!isTitan) {
+            const writeStart = buffer.length;
+            stream.write('write\n');
+            await waitPrompt(writeStart, 20000);
+          }
 
           const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
           const up1Start = buffer.length;
           stream.write(`${cmd1}\n`);
-          let upOut = await waitPrompt(up1Start, 25000);
+          let upOut = await waitPrompt(up1Start, 20000);
 
           if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
             const cmd2 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
