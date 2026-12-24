@@ -146,6 +146,7 @@ export const GreTunnelsPage: React.FC = () => {
       {/* Quick Create Tunnel Form */}
       <form
         onSubmit={handleCreate}
+        autoComplete="off"
         className="glass-panel rounded-2xl p-5 space-y-4"
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-white">

@@ -338,7 +338,7 @@ export const EvolutionPage: React.FC = () => {
       </div>
 
       {/* Main Config Form */}
-      <form onSubmit={handleSave} className="glass-panel rounded-2xl p-6 space-y-5">
+      <form onSubmit={handleSave} autoComplete="off" className="glass-panel rounded-2xl p-6 space-y-5">
         <div className="flex items-center justify-between border-b border-white/[0.06] pb-4">
           <div className="flex items-center gap-2.5">
             <MessageSquare className="h-5 w-5 text-emerald-400" />
@@ -366,6 +366,9 @@ export const EvolutionPage: React.FC = () => {
             </label>
             <input
               type="text"
+              name="evo_endpoint_url"
+              autoComplete="off"
+              data-lpignore="true"
               required
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
@@ -380,6 +383,9 @@ export const EvolutionPage: React.FC = () => {
             </label>
             <input
               type="text"
+              name="evo_instance_id"
+              autoComplete="new-password"
+              data-lpignore="true"
               required
               value={instanceName}
               onChange={(e) => setInstanceName(e.target.value)}
@@ -394,12 +400,19 @@ export const EvolutionPage: React.FC = () => {
             </label>
             <div className="relative">
               <input
-                type={showKey ? 'text' : 'password'}
+                type="text"
+                name="evo_token_secret"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                spellCheck={false}
                 required={!hasApiKey}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={hasApiKey ? '•••••••••••••••••••••••• (salva)' : 'Cole sua Global/Instance API Key'}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 pr-10 text-sm font-mono text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                className={`w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 pr-10 text-sm font-mono text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none ${
+                  showKey ? '' : 'secret-mask'
+                }`}
               />
               <button
                 type="button"
@@ -523,6 +536,7 @@ export const EvolutionPage: React.FC = () => {
       {/* Send Test Message */}
       <form
         onSubmit={handleSendTest}
+        autoComplete="off"
         className="glass-panel rounded-2xl p-5 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
       >
         <div className="flex-1">

@@ -424,6 +424,9 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                     <label className="text-[11px] text-slate-400">Usuário FTP</label>
                     <input
                       type="text"
+                      name="precfg_ftp_usr"
+                      autoComplete="new-password"
+                      data-lpignore="true"
                       value={ftpUser}
                       onChange={(e) => setFtpUser(e.target.value)}
                       className="mt-0.5 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs font-mono text-white"
@@ -433,6 +436,9 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                     <label className="text-[11px] text-slate-400">Senha FTP</label>
                     <input
                       type="text"
+                      name="precfg_ftp_pwd"
+                      autoComplete="new-password"
+                      data-lpignore="true"
                       value={ftpPassword}
                       onChange={(e) => setFtpPassword(e.target.value)}
                       className="mt-0.5 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs font-mono text-white"

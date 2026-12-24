@@ -154,7 +154,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5">
+        <form onSubmit={handleSubmit} autoComplete="off" className="overflow-y-auto p-6 space-y-5">
           {error && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
               {error}
@@ -168,6 +168,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </label>
               <input
                 type="text"
+                name="comp_title_field"
+                autoComplete="new-password"
+                data-lpignore="true"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -182,6 +185,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </label>
               <input
                 type="text"
+                name="comp_doc_field"
+                autoComplete="off"
                 value={document}
                 onChange={(e) => setDocument(e.target.value)}
                 placeholder="00.000.000/0001-00"
@@ -195,6 +200,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </label>
               <input
                 type="text"
+                name="comp_person_field"
+                autoComplete="new-password"
+                data-lpignore="true"
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
                 placeholder="Nome do responsável de TI"
@@ -207,7 +215,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 E-mail de Contato
               </label>
               <input
-                type="email"
+                type="text"
+                inputMode="email"
+                name="comp_mail_field"
+                autoComplete="new-password"
+                data-lpignore="true"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder="ti@empresa.com.br"
@@ -221,6 +233,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </label>
               <input
                 type="text"
+                name="comp_fone_field"
+                autoComplete="new-password"
+                data-lpignore="true"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 placeholder="(11) 99999-9999"
@@ -318,6 +333,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   </label>
                   <input
                     type="text"
+                    name="comp_ftp_usr"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     maxLength={16}
                     value={ftpUsername}
                     onChange={(e) => setFtpUsername(e.target.value)}
@@ -332,6 +351,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   <div className="flex gap-2">
                     <input
                       type="text"
+                      name="comp_ftp_secret"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       value={ftpPassword}
                       onChange={(e) => setFtpPassword(e.target.value)}
                       placeholder={company ? 'Manter atual' : 'Senha forte'}

@@ -260,7 +260,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5">
+        <form onSubmit={handleSubmit} autoComplete="off" className="overflow-y-auto p-6 space-y-5">
           {error && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
               {error}
@@ -294,6 +294,10 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  name="dev_host_ip"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   required
                   value={ipAddress}
                   onChange={(e) => setIpAddress(e.target.value)}
@@ -308,6 +312,8 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                 </label>
                 <input
                   type="number"
+                  name="dev_ssh_port"
+                  autoComplete="off"
                   required
                   min={1}
                   max={65535}
@@ -323,6 +329,10 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  name="dev_ssh_usr"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -337,12 +347,19 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                 </label>
                 <div className="relative">
                   <input
-                    type={showPass ? 'text' : 'password'}
+                    type="text"
+                    name="dev_ssh_secret"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    spellCheck={false}
                     required={!device}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-sm font-mono text-white focus:border-indigo-500 focus:outline-none"
+                    className={`w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-sm font-mono text-white focus:border-indigo-500 focus:outline-none ${
+                      showPass ? '' : 'secret-mask'
+                    }`}
                   />
                   <button
                     type="button"

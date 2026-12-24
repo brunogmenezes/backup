@@ -465,6 +465,7 @@ export const PureFtpPage: React.FC = () => {
       {/* Add/Update FTP User */}
       <form
         onSubmit={handleCreateUser}
+        autoComplete="off"
         className="glass-panel rounded-2xl p-5 space-y-4"
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -474,6 +475,9 @@ export const PureFtpPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <input
             type="text"
+            name="pureftp_usr_field"
+            autoComplete="new-password"
+            data-lpignore="true"
             required
             maxLength={16}
             value={username}
@@ -483,6 +487,9 @@ export const PureFtpPage: React.FC = () => {
           />
           <input
             type="text"
+            name="pureftp_pwd_field"
+            autoComplete="new-password"
+            data-lpignore="true"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
