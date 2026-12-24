@@ -16,6 +16,7 @@ import { scanBackups } from './services/backupScannerService';
 import { checkAllHeartbeats } from './services/heartbeatService';
 import { auditAllDevicesViaSsh } from './services/sshAuditService';
 import { runOverdueBackupAlerts } from './services/evolutionService';
+import { runBackupRetentionCleanup } from './services/backupRetentionService';
 
 async function bootstrap() {
   await runMigrations();
@@ -107,6 +108,13 @@ async function bootstrap() {
       console.error('[BackupAlerts]', err)
     );
   }, 6 * 60 * 60 * 1000);
+
+  // Periodic automatic cleanup of old backups (checks every 12h; runs only when enabled in DB; always keeps latest day per device)
+  setInterval(() => {
+    runBackupRetentionCleanup({ dryRun: false, scheduled: true }).catch((err) =>
+      console.error('[BackupRetention]', err)
+    );
+  }, 12 * 60 * 60 * 1000);
 
   app.listen(env.port, () => {
     console.log(

@@ -8,9 +8,45 @@ import {
   Trash2,
   Power,
   Download,
+  ShieldCheck,
+  Save,
+  Eye,
+  Clock,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { PureFtpConfigSummary, PureFtpUser } from '../types';
+
+interface BackupRetentionConfig {
+  enabled: boolean;
+  retentionDays: number;
+  lastRunAt: string | null;
+  lastDeletedCount: number;
+  lastFreedBytes: number;
+  lastProtectedCount: number;
+}
+
+interface BackupCleanupSummary {
+  dryRun: boolean;
+  retentionDays: number;
+  scannedFiles: number;
+  equipmentGroups: number;
+  protectedCount: number;
+  deletedCount: number;
+  freedBytes: number;
+  sampleFiles: Array<{
+    companyName: string;
+    fileName: string;
+    size: number;
+    modifiedAt: string;
+  }>;
+  errors: string[];
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 interface PureFtpStatusResponse {
   config: PureFtpConfigSummary;
@@ -36,15 +72,29 @@ export const PureFtpPage: React.FC = () => {
   const [directory, setDirectory] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Global Backup Retention Config
+  const [retentionEnabled, setRetentionEnabled] = useState(false);
+  const [retentionDays, setRetentionDays] = useState(30);
+  const [retentionMeta, setRetentionMeta] = useState<BackupRetentionConfig | null>(null);
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [runningCleanup, setRunningCleanup] = useState(false);
+  const [cleanupPreview, setCleanupPreview] = useState<BackupCleanupSummary | null>(null);
+
   const loadData = async () => {
     setLoading(true);
     try {
-      const [st, us] = await Promise.all([
+      const [st, us, ret] = await Promise.all([
         apiFetch<PureFtpStatusResponse>('/pureftp/status'),
         apiFetch<PureFtpUser[]>('/pureftp/users').catch(() => []),
+        apiFetch<BackupRetentionConfig>('/pureftp/retention').catch(() => null),
       ]);
       setStatus(st);
       setUsers(us);
+      if (ret) {
+        setRetentionMeta(ret);
+        setRetentionEnabled(ret.enabled);
+        setRetentionDays(ret.retentionDays);
+      }
       if (!directory && st.config.baseDir) {
         setDirectory(`${st.config.baseDir}/`);
       }
@@ -129,6 +179,62 @@ export const PureFtpPage: React.FC = () => {
       setFeedback(`Erro ao importar: ${(err as Error).message}`);
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleSaveRetention = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRetention(true);
+    setFeedback('');
+    try {
+      const saved = await apiFetch<BackupRetentionConfig>('/pureftp/retention', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: retentionEnabled,
+          retentionDays: Number(retentionDays) || 30,
+        }),
+      });
+      setRetentionMeta(saved);
+      setFeedback(
+        `Política global de retenção salva: ${saved.enabled ? 'Automático ATIVO' : 'Automático pausado'} (${saved.retentionDays} dias).`
+      );
+    } catch (err) {
+      setFeedback(`Erro ao salvar retenção: ${(err as Error).message}`);
+    } finally {
+      setSavingRetention(false);
+    }
+  };
+
+  const handleRunRetention = async (dryRun: boolean) => {
+    if (!dryRun) {
+      const ok = window.confirm(
+        `Executar limpeza agora removendo arquivos de backup com mais de ${retentionDays} dia(s)?\n\nO último backup (ou conjunto do mesmo dia) de cada equipamento será sempre preservado.`
+      );
+      if (!ok) return;
+    }
+    setRunningCleanup(true);
+    setFeedback('');
+    try {
+      const summary = await apiFetch<BackupCleanupSummary>('/pureftp/retention/run', {
+        method: 'POST',
+        body: JSON.stringify({
+          dryRun,
+          retentionDays: Number(retentionDays) || 30,
+        }),
+      });
+      setCleanupPreview(summary);
+      setFeedback(
+        dryRun
+          ? `Simulação concluída: ${summary.deletedCount} arquivo(s) (${formatBytes(summary.freedBytes)}) seriam removidos e ${summary.protectedCount} preservado(s).`
+          : `Limpeza executada: ${summary.deletedCount} arquivo(s) removido(s) (${formatBytes(summary.freedBytes)} liberados) e ${summary.protectedCount} preservado(s).`
+      );
+      if (!dryRun) {
+        await loadData();
+      }
+    } catch (err) {
+      setFeedback(`Erro na limpeza: ${(err as Error).message}`);
+    } finally {
+      setRunningCleanup(false);
     }
   };
 
@@ -220,6 +326,141 @@ export const PureFtpPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Global Backup Retention & Auto-Cleanup Card */}
+      <form
+        onSubmit={handleSaveRetention}
+        className="glass-panel rounded-2xl p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <Clock className="h-5 w-5 text-amber-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Retenção Global & Limpeza Automática de Backups Antigos
+              </h2>
+              <p className="text-xs text-slate-400">
+                Remove automaticamente arquivos antigos das pastas FTP de todas as empresas para economizar disco na VPS.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={retentionEnabled}
+              onChange={(e) => setRetentionEnabled(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500"
+            />
+            <span className="text-xs font-semibold text-slate-200">
+              {retentionEnabled ? 'Agendador Ativo (diário)' : 'Agendador Pausado'}
+            </span>
+          </label>
+        </div>
+
+        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-2.5 flex items-center gap-2.5 text-xs text-emerald-200">
+          <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+          <span>
+            <strong>Proteção garantida:</strong> o sistema <strong>sempre preserva</strong> o arquivo mais recente (ou conjunto completo do mesmo equipamento no mesmo dia, ex.: <code className="text-emerald-300">.backup + .rsc</code>), independentemente de quantos dias tenha.
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end gap-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                Deletar arquivos mais antigos que (dias)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={retentionDays}
+                  onChange={(e) => setRetentionDays(Number(e.target.value))}
+                  className="w-28 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-cyan-500 focus:outline-none"
+                />
+                <span className="text-xs text-slate-400">dias</span>
+              </div>
+            </div>
+
+            {retentionMeta?.lastRunAt && (
+              <div className="text-[11px] font-mono text-slate-400 pb-2">
+                Última limpeza:{' '}
+                <span className="text-slate-200">
+                  {new Date(retentionMeta.lastRunAt).toLocaleString('pt-BR')}
+                </span>{' '}
+                • {retentionMeta.lastDeletedCount} removido(s) ({formatBytes(retentionMeta.lastFreedBytes)})
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleRunRetention(true)}
+              disabled={runningCleanup}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {runningCleanup ? 'Calculando...' : 'Simular'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRunRetention(false)}
+              disabled={runningCleanup}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Executar Limpeza Agora
+            </button>
+            <button
+              type="submit"
+              disabled={savingRetention}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {savingRetention ? 'Salvando...' : 'Salvar Política'}
+            </button>
+          </div>
+        </div>
+
+        {cleanupPreview && (
+          <div className="rounded-xl border border-white/[0.07] bg-slate-950/70 p-4 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-white">
+                {cleanupPreview.dryRun ? 'Resultado da Simulação (nenhum arquivo apagado)' : 'Resultado da Limpeza'}
+              </span>
+              <span className="font-mono text-[11px] text-slate-400">
+                Analisados: {cleanupPreview.scannedFiles} • Equipamentos: {cleanupPreview.equipmentGroups} •{' '}
+                <span className="text-emerald-300">Protegidos: {cleanupPreview.protectedCount}</span> •{' '}
+                <span className="text-rose-300">
+                  {cleanupPreview.dryRun ? 'A remover' : 'Removidos'}: {cleanupPreview.deletedCount} ({formatBytes(cleanupPreview.freedBytes)})
+                </span>
+              </span>
+            </div>
+
+            {cleanupPreview.sampleFiles.length > 0 && (
+              <div className="max-h-36 overflow-y-auto rounded-lg border border-white/[0.05] divide-y divide-white/[0.04]">
+                {cleanupPreview.sampleFiles.map((f, idx) => (
+                  <div
+                    key={`${f.companyName}-${f.fileName}-${idx}`}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 font-mono text-[11px]"
+                  >
+                    <span className="text-slate-300 truncate">
+                      <span className="text-cyan-400">{f.companyName}/</span>
+                      {f.fileName}
+                    </span>
+                    <span className="text-slate-500 shrink-0">
+                      {new Date(f.modifiedAt).toLocaleDateString('pt-BR')} • {formatBytes(f.size)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </form>
 
       {/* Add/Update FTP User */}
       <form

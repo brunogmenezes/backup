@@ -12,6 +12,11 @@ import {
   upsertPureFtpUser,
 } from '../services/pureFtpService';
 import { scanBackups } from '../services/backupScannerService';
+import {
+  getBackupRetentionConfig,
+  runBackupRetentionCleanup,
+  saveBackupRetentionConfig,
+} from '../services/backupRetentionService';
 
 export const pureFtpRouter = Router();
 pureFtpRouter.use(requireAuth);
@@ -88,6 +93,41 @@ pureFtpRouter.delete('/users/:username', async (req: Request, res: Response) => 
 // POST /api/pureftp/scan-backups
 pureFtpRouter.post('/scan-backups', async (_req: Request, res: Response) => {
   const summary = await scanBackups();
+  res.json(summary);
+});
+
+// GET /api/pureftp/retention
+pureFtpRouter.get('/retention', async (_req: Request, res: Response) => {
+  const cfg = await getBackupRetentionConfig();
+  res.json(cfg);
+});
+
+// PUT /api/pureftp/retention
+pureFtpRouter.put('/retention', async (req: Request, res: Response) => {
+  const schema = z.object({
+    enabled: z.boolean().optional(),
+    retentionDays: z.number().int().min(1).max(3650).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Configuração inválida.' });
+    return;
+  }
+  const saved = await saveBackupRetentionConfig(parsed.data);
+  res.json(saved);
+});
+
+// POST /api/pureftp/retention/run (dryRun: true apenas simula; dryRun: false apaga de fato)
+pureFtpRouter.post('/retention/run', async (req: Request, res: Response) => {
+  const dryRun = Boolean(req.body?.dryRun);
+  const retentionDaysOverride = req.body?.retentionDays
+    ? Number(req.body.retentionDays)
+    : undefined;
+  const summary = await runBackupRetentionCleanup({
+    dryRun,
+    retentionDaysOverride,
+    scheduled: false,
+  });
   res.json(summary);
 });
 

@@ -211,7 +211,22 @@ export async function runMigrations(): Promise<void> {
     });
   }
 
-  // 7. Local Pure-FTPd mirror table (for dev/offline mode or audit)
+  // 7. Global backup retention / cleanup policy table (singleton row id=1)
+  const hasRetention = await db.schema.hasTable('backup_retention_config');
+  if (!hasRetention) {
+    await db.schema.createTable('backup_retention_config', (table) => {
+      table.increments('id').primary();
+      table.boolean('enabled').notNullable().defaultTo(false);
+      table.integer('retention_days').notNullable().defaultTo(30);
+      table.string('last_run_at', 40).nullable();
+      table.integer('last_deleted_count').notNullable().defaultTo(0);
+      table.integer('last_freed_bytes').notNullable().defaultTo(0);
+      table.integer('last_protected_count').notNullable().defaultTo(0);
+      table.timestamp('updated_at').defaultTo(db.fn.now());
+    });
+  }
+
+  // 8. Local Pure-FTPd mirror table (for dev/offline mode or audit)
   const hasFtpMirror = await db.schema.hasTable('ftp_accounts_local');
   if (!hasFtpMirror) {
     await db.schema.createTable('ftp_accounts_local', (table) => {
