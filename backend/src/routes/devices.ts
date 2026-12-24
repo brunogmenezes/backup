@@ -9,7 +9,8 @@ import { decryptSecret, encryptSecret } from '../utils/crypto';
 import { createZipBuffer } from '../utils/zip';
 import { generateMikrotikPreConfig } from '../services/mikrotikGenerator';
 import { generateHuaweiPreConfig } from '../services/huaweiGenerator';
-import { generateZtePreConfig } from '../services/zteGenerator';
+import { generateZtePreConfig, sanitizeZteFolderName } from '../services/zteGenerator';
+import { resolveCompanyBackupDir } from '../services/backupScannerService';
 import {
   buildDebianInterfacesBlock,
   computePeerTunnelIp,
@@ -634,6 +635,27 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
               ? 'zte'
               : 'mikrotik';
 
+  if (vendor === 'zte') {
+    try {
+      const baseDir = resolveCompanyBackupDir(company);
+      const subDir = path.join(baseDir, sanitizeZteFolderName(device.name));
+      if (!fs.existsSync(subDir)) {
+        fs.mkdirSync(subDir, { recursive: true });
+      }
+      try {
+        fs.chownSync(
+          subDir,
+          Number(env.pureFtp.defaultUid) || 2001,
+          Number(env.pureFtp.defaultGid) || 2001
+        );
+      } catch {
+        // ignore on non-root dev environments
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   const result =
     vendor === 'zte'
       ? generateZtePreConfig({
@@ -775,6 +797,30 @@ devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) =
             : isZte
               ? 'zte'
               : 'mikrotik';
+
+  if (vendor === 'zte') {
+    try {
+      const company = await db('companies').where({ id: device.company_id }).first();
+      if (company) {
+        const baseDir = resolveCompanyBackupDir(company);
+        const subDir = path.join(baseDir, sanitizeZteFolderName(device.name));
+        if (!fs.existsSync(subDir)) {
+          fs.mkdirSync(subDir, { recursive: true });
+        }
+        try {
+          fs.chownSync(
+          subDir,
+          Number(env.pureFtp.defaultUid) || 2001,
+          Number(env.pureFtp.defaultGid) || 2001
+        );
+        } catch {
+          // ignore on non-root dev environments
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   const protocol = device.access_protocol === 'telnet' ? 'telnet' : 'ssh';
   const password = decryptSecret(device.password_enc);

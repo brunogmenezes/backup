@@ -12,6 +12,8 @@ const BACKUP_EXTENSIONS = new Set([
   '.gz',
   '.zip',
   '.bak',
+  '.dat',
+  '.sav',
 ]);
 
 export interface BackupFileInfo {
@@ -108,8 +110,8 @@ export function findLatestBackupFilesForDevice(
   const ipDashes = device.ip_address.replace(/\./g, '-').toLowerCase();
 
   let matching = files.filter((file) => {
-    const lower = file.fileName.toLowerCase();
-    const norm = normalizeToken(file.fileName);
+    const lower = file.relativePath.toLowerCase();
+    const norm = normalizeToken(file.relativePath);
     return (
       (deviceNameNorm.length >= 3 && norm.includes(deviceNameNorm)) ||
       (ipNorm.length >= 4 && norm.includes(ipNorm)) ||
@@ -174,8 +176,8 @@ export async function scanBackups(companyId?: number): Promise<{
       const ipDashes = device.ip_address.replace(/\./g, '-').toLowerCase();
 
       const matching = files.filter((file) => {
-        const lower = file.fileName.toLowerCase();
-        const norm = normalizeToken(file.fileName);
+        const lower = file.relativePath.toLowerCase();
+        const norm = normalizeToken(file.relativePath);
         return (
           (deviceNameNorm.length >= 3 && norm.includes(deviceNameNorm)) ||
           (ipNorm.length >= 4 && norm.includes(ipNorm)) ||

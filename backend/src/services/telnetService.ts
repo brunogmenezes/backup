@@ -452,13 +452,28 @@ export function deployPreConfigViaTelnet(
       await sleep(300);
 
       for (const cmd of commands) {
+        const beforeLen = buffer.length;
         writeLine(cmd);
         const isSlow = /^(write|save|upload|commit)/i.test(cmd);
-        await sleep(isSlow ? 1800 : 400);
-
-        if (/\[Y\/N\]\s*:?\s*$/i.test(buffer.slice(-80))) {
-          writeLine('y');
-          await sleep(1800);
+        if (isSlow) {
+          // Wait up to 8s for ZTE/Huawei flash write to finish and prompt to return
+          for (let attempt = 0; attempt < 16; attempt++) {
+            await sleep(500);
+            const delta = buffer.slice(beforeLen);
+            if (/\[Y\/N\]\s*:?\s*$/i.test(delta.slice(-80))) {
+              writeLine('y');
+              continue;
+            }
+            if (attempt >= 2 && extractPromptHostname(delta)) {
+              break;
+            }
+          }
+        } else {
+          await sleep(450);
+          if (/\[Y\/N\]\s*:?\s*$/i.test(buffer.slice(-80))) {
+            writeLine('y');
+            await sleep(1800);
+          }
         }
       }
 

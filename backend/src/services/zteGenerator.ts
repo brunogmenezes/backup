@@ -15,21 +15,24 @@ export interface ZtePreConfigOptions {
   backupScheduleTime: string; // e.g. 03:00:00
 }
 
-function sanitizeToken(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9_-]/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 48);
+export function sanitizeZteFolderName(value: string): string {
+  return (
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 32) || 'olt-zte'
+  );
 }
 
 export function generateZtePreConfig(opts: ZtePreConfigOptions): {
   script: string;
   fileName: string;
+  ftpSubdir: string;
 } {
-  const safeDeviceToken = sanitizeToken(opts.deviceName) || 'olt-zte';
+  const safeDeviceToken = sanitizeZteFolderName(opts.deviceName);
   const safeIpToken = opts.deviceIp.replace(/[^a-zA-Z0-9]/g, '-');
   const ftpHost = opts.ftpHost || '45.224.128.87';
   const ftpUser = opts.ftpUser || opts.companySlug;
@@ -71,7 +74,7 @@ export function generateZtePreConfig(opts: ZtePreConfigOptions): {
   if (opts.includeScheduledBackup) {
     lines.push('# 3. BACKUP AUTOMATICO VIA FTP PARA O PURE-FTPD');
     lines.push(
-      `file-server auto-backup cfg server-index 1 ftp ipaddress ${ftpHost} path / user ${ftpUser} password ${ftpPass}`
+      `file-server auto-backup cfg server-index 1 ftp ipaddress ${ftpHost} path ${safeDeviceToken} user ${ftpUser} password ${ftpPass}`
     );
     lines.push('auto-backup condition cfg-changed hold-off-time 1 max-hold-off-time 2');
     lines.push(`# (Alternativa periodica diaria em firmwares V2.x: auto-backup period cfg ${scheduleTime} interval 24)`);
@@ -87,12 +90,13 @@ export function generateZtePreConfig(opts: ZtePreConfigOptions): {
   if (opts.includeScheduledBackup) {
     lines.push('# Para enviar um backup manual imediato no modo privilegiado (#), execute:');
     lines.push(
-      `# upload cfg startrun.dat destfilename ${safeDeviceToken}_${safeIpToken}_startrun.dat ftp ipaddress ${ftpHost} user ${ftpUser} password ${ftpPass}`
+      `# upload cfg startrun.dat destfilename ${safeDeviceToken}_${safeIpToken}_startrun.dat ftp ipaddress ${ftpHost} path ${safeDeviceToken} user ${ftpUser} password ${ftpPass}`
     );
   }
 
   return {
     script: lines.join('\n'),
     fileName: `preconfig-zte-${safeDeviceToken}_${safeIpToken}.txt`,
+    ftpSubdir: safeDeviceToken,
   };
 }
