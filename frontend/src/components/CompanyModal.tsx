@@ -311,22 +311,22 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
             </div>
 
             {createFtpUser && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-end">
                 <div>
-                  <label className="mb-1 block text-xs text-slate-400">
-                    Usuário FTP (máx. 16 chars; vazio gera automático)
+                  <label className="mb-1.5 block text-xs text-slate-400">
+                    Usuário FTP (máx. 16 chars)
                   </label>
                   <input
                     type="text"
                     maxLength={16}
                     value={ftpUsername}
                     onChange={(e) => setFtpUsername(e.target.value)}
-                    placeholder="bkp_empresa"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                    placeholder="Auto (vazio gera automático)"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-slate-400">
+                  <label className="mb-1.5 block text-xs text-slate-400">
                     {company ? 'Nova Senha FTP (vazio mantém atual)' : 'Senha FTP'}
                   </label>
                   <div className="flex gap-2">
@@ -341,7 +341,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                       type="button"
                       onClick={() => setFtpPassword(generatePassword())}
                       title="Gerar senha forte"
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-slate-300 hover:bg-slate-700 cursor-pointer"
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-slate-300 hover:bg-slate-700 cursor-pointer shrink-0"
                     >
                       <RefreshCw className="h-4 w-4" />
                     </button>
