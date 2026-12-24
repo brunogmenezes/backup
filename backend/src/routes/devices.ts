@@ -24,6 +24,7 @@ import {
   auditDeviceViaSsh,
   serializeSshCheckRow,
 } from '../services/sshAuditService';
+import { deployPreConfigViaSsh } from '../services/sshDeployService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -638,6 +639,71 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     vpsInterfacesError,
     vpsGreManageEnabled: env.vpsGre.enabled,
   });
+});
+
+// POST /api/devices/:id/apply-preconfig (envia e aplica o script pré-config direto no dispositivo via SSH)
+devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const device = await db('devices').where({ id }).first();
+  if (!device) {
+    res.status(404).json({ error: 'Dispositivo não encontrado.' });
+    return;
+  }
+
+  const body = req.body || {};
+  const script = typeof body.script === 'string' ? body.script : '';
+  if (!script.trim()) {
+    res.status(400).json({ error: 'Script de pré-configuração vazio.' });
+    return;
+  }
+
+  const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
+  const vendor: 'mikrotik' | 'huawei' =
+    body.vendor === 'huawei' ? 'huawei' : body.vendor === 'mikrotik' ? 'mikrotik' : isHuawei ? 'huawei' : 'mikrotik';
+
+  const password = decryptSecret(device.password_enc);
+  const sshPort = Number(device.ssh_port || 22);
+  const primaryHost = String(device.ip_address || '').trim();
+  const greTunnelHost =
+    Boolean(device.has_gre_vpn) && device.gre_tunnel_ip
+      ? String(device.gre_tunnel_ip).split('/')[0].trim()
+      : '';
+
+  try {
+    let result;
+    try {
+      result = await deployPreConfigViaSsh({
+        host: primaryHost,
+        port: sshPort,
+        username: String(device.username),
+        password,
+        vendor,
+        script,
+      });
+    } catch (primaryErr) {
+      const msg = (primaryErr as Error).message || '';
+      const isNetErr =
+        msg.includes('Tempo esgotado') ||
+        msg.includes('inacessível') ||
+        msg.includes('Timeout');
+      if (isNetErr && greTunnelHost && greTunnelHost !== primaryHost) {
+        result = await deployPreConfigViaSsh({
+          host: greTunnelHost,
+          port: sshPort,
+          username: String(device.username),
+          password,
+          vendor,
+          script,
+        });
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });
 
 // POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)

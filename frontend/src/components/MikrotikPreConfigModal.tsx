@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { X, Copy, Check, Download, Terminal, RefreshCw, Server } from 'lucide-react';
+import {
+  X,
+  Copy,
+  Check,
+  Download,
+  Terminal,
+  RefreshCw,
+  Server,
+  Send,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { Company, Device } from '../types';
 
@@ -44,6 +55,12 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   const [activePreview, setActivePreview] = useState<'mikrotik' | 'vps'>('mikrotik');
   const [provisioningVps, setProvisioningVps] = useState(false);
   const [vpsFeedback, setVpsFeedback] = useState('');
+  const [deployingSsh, setDeployingSsh] = useState(false);
+  const [deployResult, setDeployResult] = useState<{
+    success: boolean;
+    message: string;
+    output: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -62,6 +79,8 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     setIncludeSnmp(!huawei && Boolean(device.snmpCommunity));
     setIncludeGreVpn(hasGre);
     setActivePreview('mikrotik');
+    setDeployResult(null);
+    setVpsFeedback('');
     setFtpHost(
       hasGre && greIpOnly
         ? greIpOnly
@@ -179,6 +198,39 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
       setVpsFeedback(`❌ ${(err as Error).message}`);
     } finally {
       setProvisioningVps(false);
+    }
+  };
+
+  const handleDeployViaSsh = async () => {
+    if (!device || !script.trim()) return;
+    const confirmed = window.confirm(
+      `Enviar e aplicar esta pré-configuração diretamente em "${device.name}" (${device.ipAddress}:${device.sshPort}) via SSH?\n\nRevise os blocos selecionados antes de confirmar.`
+    );
+    if (!confirmed) return;
+
+    setDeployingSsh(true);
+    setDeployResult(null);
+    try {
+      const res = await apiFetch<{
+        success: boolean;
+        message: string;
+        output: string;
+      }>(`/devices/${device.id}/apply-preconfig`, {
+        method: 'POST',
+        body: JSON.stringify({
+          vendor: isHuawei ? 'huawei' : 'mikrotik',
+          script,
+        }),
+      });
+      setDeployResult(res);
+    } catch (err) {
+      setDeployResult({
+        success: false,
+        message: (err as Error).message,
+        output: '',
+      });
+    } finally {
+      setDeployingSsh(false);
     }
   };
 
@@ -489,14 +541,29 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                   )}
                 </button>
                 {activePreview === 'mikrotik' ? (
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {isHuawei ? 'Baixar .txt' : 'Baixar .rsc'}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleDownload}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {isHuawei ? 'Baixar .txt' : 'Baixar .rsc'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeployViaSsh}
+                      disabled={deployingSsh || loading || !script.trim()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_0_15px_rgba(16,185,129,0.25)] hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    >
+                      {deployingSsh ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      {deployingSsh ? 'Enviando via SSH...' : 'Enviar para Dispositivo'}
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -514,6 +581,35 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
             {vpsFeedback && activePreview === 'vps' && (
               <div className="mb-3 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3.5 py-2 text-xs text-cyan-200">
                 {vpsFeedback}
+              </div>
+            )}
+
+            {deployResult && activePreview === 'mikrotik' && (
+              <div
+                className={`mb-3 rounded-xl border px-3.5 py-2.5 text-xs space-y-2 ${
+                  deployResult.success
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                    : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  {deployResult.success ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+                  )}
+                  <span>{deployResult.message}</span>
+                </div>
+                {deployResult.output && (
+                  <details className="pt-1">
+                    <summary className="cursor-pointer text-[11px] opacity-80 hover:opacity-100">
+                      Ver saída do terminal ({device.ipAddress}:{device.sshPort})
+                    </summary>
+                    <pre className="mt-1.5 max-h-36 overflow-auto rounded-lg bg-slate-950/80 p-2.5 font-mono text-[11px] text-slate-300 border border-white/[0.06]">
+                      {deployResult.output}
+                    </pre>
+                  </details>
+                )}
               </div>
             )}
 
