@@ -33,7 +33,7 @@ export async function resolveVpsSourceIpForHost(host: string): Promise<string | 
 
 export interface ForceBackupResult {
   success: boolean;
-  vendor: 'mikrotik' | 'huawei' | 'zte';
+  vendor: 'mikrotik' | 'huawei' | 'zte' | 'vsol';
   protocol: 'ssh' | 'telnet';
   targetHost: string;
   message: string;
@@ -721,6 +721,350 @@ function runZteForceBackupSsh(params: {
   });
 }
 
+function stripVsolAlarmLines(text: string): string {
+  return text
+    .replace(/^\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+[^\r\n]*$/gm, '')
+    .replace(/^\s*value\s+\d+\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+export function cleanVsolRunningConfig(rawOutput: string): string {
+  // Remove ANSI escapes, CR, NUL, and pager erase sequences (\b + spaces)
+  let cleaned = stripAnsi(rawOutput)
+    // eslint-disable-next-line no-control-regex
+    .replace(/--More--[^\n]*?[\x08 ]*/gi, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/----\s*More\s*----[^\n]*?[\x08 ]*/gi, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x08+/g, '');
+
+  cleaned = stripVsolAlarmLines(cleaned);
+
+  // Strip echoed "show running-config" line at top and trailing CLI prompt at bottom
+  const lines = cleaned.split('\n');
+  let startIdx = 0;
+  for (let i = 0; i < Math.min(lines.length, 10); i++) {
+    if (/^\s*(?:[A-Za-z0-9_.-]+#\s*)?show\s+running-config\s*$/i.test(lines[i])) {
+      startIdx = i + 1;
+      break;
+    }
+  }
+  let endIdx = lines.length;
+  while (endIdx > startIdx) {
+    const last = lines[endIdx - 1].trim();
+    if (
+      last === '' ||
+      /^[A-Za-z0-9_.-]{2,64}(?:\([^)]*\))?[#>]\s*$/.test(last)
+    ) {
+      endIdx--;
+    } else {
+      break;
+    }
+  }
+
+  return `${lines.slice(startIdx, endIdx).join('\n').trim()}\n`;
+}
+
+function runVsolPullBackupTelnet(params: {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  enablePassword: string;
+}): Promise<{ configText: string; rawLog: string }> {
+  return new Promise((resolve, reject) => {
+    const socket = new net.Socket();
+    let settled = false;
+    let buffer = '';
+    let captureStart = -1;
+    let lastPageAt = 0;
+    let idleTimer: NodeJS.Timeout | null = null;
+    let stage:
+      | 'connecting'
+      | 'sent_user'
+      | 'sent_pass'
+      | 'sent_enable'
+      | 'sent_enable_pass'
+      | 'capturing' = 'connecting';
+
+    const finish = (err?: Error, res?: { configText: string; rawLog: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(globalTimer);
+      if (idleTimer) clearTimeout(idleTimer);
+      try {
+        socket.destroy();
+      } catch {
+        // ignore
+      }
+      if (err) reject(err);
+      else if (res) resolve(res);
+    };
+
+    const globalTimer = setTimeout(() => {
+      if (stage === 'capturing' && captureStart >= 0) {
+        const configText = cleanVsolRunningConfig(buffer.slice(captureStart));
+        if (configText.length > 80) {
+          finish(undefined, { configText, rawLog: buffer });
+          return;
+        }
+      }
+      finish(
+        new Error(
+          `Tempo esgotado coletando running-config da OLT VSOL (${params.host}:${params.port}).`
+        )
+      );
+    }, 65000);
+
+    const hasPrivPrompt = (text: string) =>
+      /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(stripVsolAlarmLines(text).slice(-220));
+    const hasExecPrompt = (text: string) =>
+      /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(stripVsolAlarmLines(text).slice(-220));
+
+    const startCapture = async () => {
+      stage = 'capturing';
+      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      if (!socket.destroyed) socket.write('terminal length 0\r\n');
+      await sleep(300);
+      captureStart = buffer.length;
+      if (!socket.destroyed) socket.write('show running-config\r\n');
+    };
+
+    const completeCapture = () => {
+      if (settled) return;
+      const rawCaptured = captureStart >= 0 ? buffer.slice(captureStart) : buffer;
+      const configText = cleanVsolRunningConfig(rawCaptured);
+      try {
+        if (!socket.destroyed) socket.write('exit\r\n');
+      } catch {
+        // ignore
+      }
+      if (
+        configText.trim().length < 40 ||
+        /% There is no matched command/i.test(configText)
+      ) {
+        finish(
+          new Error(
+            'A OLT VSOL não retornou a configuração em "show running-config". Verifique se o usuário possui permissão enable.'
+          )
+        );
+        return;
+      }
+      finish(undefined, { configText, rawLog: buffer });
+    };
+
+    socket.on('data', (chunk: Buffer) => {
+      const text = processTelnetChunk(socket, chunk);
+      if (!text) return;
+      buffer += text;
+
+      if (stage === 'capturing') {
+        const tailRaw = buffer.slice(-160);
+        if (/(--More--|----\s*More\s*----)/i.test(tailRaw)) {
+          const now = Date.now();
+          if (now - lastPageAt > 120) {
+            lastPageAt = now;
+            if (!socket.destroyed) socket.write(' ');
+          }
+          return;
+        }
+
+        const capturedDelta = captureStart >= 0 ? buffer.slice(captureStart) : '';
+        if (idleTimer) clearTimeout(idleTimer);
+        if (capturedDelta.length > 60 && hasPrivPrompt(capturedDelta)) {
+          idleTimer = setTimeout(completeCapture, 400);
+        } else if (capturedDelta.length > 80) {
+          idleTimer = setTimeout(completeCapture, 3500);
+        }
+        return;
+      }
+
+      const recent = stripVsolAlarmLines(buffer.slice(-420));
+
+      if (
+        (stage === 'sent_pass' || stage === 'sent_user') &&
+        /(Login incorrect|Authentication failed|Bad password|Bad UserName|Login Failed|%Error\s+20208)/i.test(
+          recent
+        )
+      ) {
+        finish(new Error('Falha de autenticação Telnet na OLT VSOL: usuário ou senha incorretos.'));
+        return;
+      }
+
+      if (stage === 'connecting' && /(Username|Login)\s*:\s*$/im.test(recent)) {
+        stage = 'sent_user';
+        socket.write(`${params.username}\r\n`);
+        return;
+      }
+
+      if (stage === 'sent_user' && /Password\s*:\s*$/im.test(recent)) {
+        stage = 'sent_pass';
+        socket.write(`${params.password}\r\n`);
+        return;
+      }
+
+      if (stage === 'sent_enable' && /Password\s*:\s*$/im.test(recent)) {
+        stage = 'sent_enable_pass';
+        socket.write(`${params.enablePassword || params.password}\r\n`);
+        return;
+      }
+
+      if (
+        stage === 'sent_enable_pass' &&
+        /(Bad password|%Error\s+20208|Access denied|Login Failed)/i.test(recent)
+      ) {
+        finish(new Error('Senha Enable incorreta na OLT VSOL.'));
+        return;
+      }
+
+      if (stage === 'sent_pass' || stage === 'sent_enable' || stage === 'sent_enable_pass') {
+        if (hasPrivPrompt(recent)) {
+          startCapture().catch((e) => finish(e as Error));
+        } else if (hasExecPrompt(recent) && stage === 'sent_pass') {
+          stage = 'sent_enable';
+          socket.write('enable\r\n');
+        }
+      }
+    });
+
+    socket.on('error', (err: NodeJS.ErrnoException) => {
+      finish(new Error(`Erro Telnet (${params.host}:${params.port}): ${err.message}`));
+    });
+
+    socket.connect(params.port, params.host);
+  });
+}
+
+function runVsolPullBackupSsh(params: {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  enablePassword: string;
+}): Promise<{ configText: string; rawLog: string }> {
+  return new Promise((resolve, reject) => {
+    const conn = new Client();
+    let settled = false;
+
+    const finish = (err?: Error, res?: { configText: string; rawLog: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(globalTimer);
+      try {
+        conn.end();
+      } catch {
+        // ignore
+      }
+      if (err) reject(err);
+      else if (res) resolve(res);
+    };
+
+    const globalTimer = setTimeout(() => {
+      finish(
+        new Error(
+          `Tempo esgotado coletando running-config da OLT VSOL via SSH (${params.host}:${params.port}).`
+        )
+      );
+    }, 65000);
+
+    conn.on('keyboard-interactive', (_n, _i, _l, prompts, done) => {
+      done(prompts.map(() => params.password));
+    });
+
+    conn.on('ready', () => {
+      conn.shell({ term: 'vt100', cols: 160, rows: 40 }, (err, stream) => {
+        if (err) {
+          finish(new Error(`Falha ao abrir shell SSH VSOL: ${err.message}`));
+          return;
+        }
+
+        let buffer = '';
+        let started = false;
+        let sentEnable = false;
+        let captureStart = -1;
+        let lastPageAt = 0;
+        let idleTimer: NodeJS.Timeout | null = null;
+
+        const hasPrivPrompt = (text: string) =>
+          /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(stripVsolAlarmLines(text).slice(-220));
+        const hasExecPrompt = (text: string) =>
+          /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(stripVsolAlarmLines(text).slice(-220));
+
+        const completeCapture = () => {
+          if (settled) return;
+          if (idleTimer) clearTimeout(idleTimer);
+          const rawCaptured = captureStart >= 0 ? buffer.slice(captureStart) : buffer;
+          const configText = cleanVsolRunningConfig(rawCaptured);
+          try {
+            stream.write('exit\n');
+            stream.end();
+          } catch {
+            // ignore
+          }
+          if (configText.trim().length < 40) {
+            finish(new Error('A OLT VSOL não retornou a configuração em "show running-config".'));
+            return;
+          }
+          finish(undefined, { configText, rawLog: buffer });
+        };
+
+        stream.on('data', (chunk: Buffer) => {
+          buffer += stripAnsi(chunk.toString('utf8'));
+
+          if (started) {
+            const tailRaw = buffer.slice(-160);
+            if (/(--More--|----\s*More\s*----)/i.test(tailRaw)) {
+              const now = Date.now();
+              if (now - lastPageAt > 120) {
+                lastPageAt = now;
+                stream.write(' ');
+              }
+              return;
+            }
+            const capturedDelta = captureStart >= 0 ? buffer.slice(captureStart) : '';
+            if (idleTimer) clearTimeout(idleTimer);
+            if (capturedDelta.length > 60 && hasPrivPrompt(capturedDelta)) {
+              idleTimer = setTimeout(completeCapture, 400);
+            } else if (capturedDelta.length > 80) {
+              idleTimer = setTimeout(completeCapture, 3500);
+            }
+            return;
+          }
+
+          const tail = stripVsolAlarmLines(buffer.slice(-360));
+          if (sentEnable && /Password\s*:\s*$/im.test(tail)) {
+            stream.write(`${params.enablePassword || params.password}\n`);
+            return;
+          }
+          if (hasPrivPrompt(tail)) {
+            started = true;
+            stream.write('terminal length 0\n');
+            setTimeout(() => {
+              captureStart = buffer.length;
+              try {
+                stream.write('show running-config\n');
+              } catch {
+                // ignore
+              }
+            }, 300);
+            return;
+          }
+          if (!sentEnable && hasExecPrompt(tail)) {
+            sentEnable = true;
+            stream.write('enable\n');
+          }
+        });
+      });
+    });
+
+    conn.on('error', (err: Error & { code?: string; level?: string }) => {
+      finish(formatSshError(err, params.host, params.port));
+    });
+
+    conn.connect(buildSshConfig(params));
+  });
+}
+
 export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupResult | null> {
   const device = await db('devices').where({ id: deviceId }).first();
   if (!device) return null;
@@ -729,11 +1073,14 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
   if (!company) return null;
 
   const brandLower = String(device.brand || '').toLowerCase();
-  const vendor: 'mikrotik' | 'huawei' | 'zte' = brandLower.includes('huawei')
-    ? 'huawei'
-    : brandLower.includes('zte')
-      ? 'zte'
-      : 'mikrotik';
+  const vendor: 'mikrotik' | 'huawei' | 'zte' | 'vsol' =
+    brandLower.includes('vsol') || brandLower.includes('v-sol')
+      ? 'vsol'
+      : brandLower.includes('huawei')
+        ? 'huawei'
+        : brandLower.includes('zte')
+          ? 'zte'
+          : 'mikrotik';
 
   const protocol: 'ssh' | 'telnet' = device.access_protocol === 'telnet' ? 'telnet' : 'ssh';
   const password = decryptSecret(device.password_enc);
@@ -801,6 +1148,74 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
   const dateStamp = new Date().toISOString().slice(0, 10);
   const safeIp = primaryHost.replace(/[^a-zA-Z0-9]/g, '-');
   const destFileName = `${zteSubdir}_${safeIp}_${dateStamp}_startrun.dat`;
+
+  // VSOL Pull Backup ("show running-config" -> saved directly as .conf inside company Pure-FTPd folder)
+  if (vendor === 'vsol') {
+    const pullFromHost = (targetHost: string) => {
+      const vsolArgs = {
+        host: targetHost,
+        port,
+        username: String(device.username),
+        password,
+        enablePassword,
+      };
+      return protocol === 'telnet'
+        ? runVsolPullBackupTelnet(vsolArgs)
+        : runVsolPullBackupSsh(vsolArgs);
+    };
+
+    let usedHost = primaryHost;
+    let pulled: { configText: string; rawLog: string };
+    try {
+      pulled = await pullFromHost(primaryHost);
+    } catch (primaryErr) {
+      const msg = (primaryErr as Error).message || '';
+      const isNetErr =
+        msg.includes('Tempo esgotado') ||
+        msg.includes('inacessível') ||
+        msg.includes('Timeout');
+      if (isNetErr && greTunnelHost && greTunnelHost !== primaryHost) {
+        usedHost = greTunnelHost;
+        pulled = await pullFromHost(greTunnelHost);
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    const baseDir = resolveCompanyBackupDir(company);
+    if (!fs.existsSync(baseDir)) {
+      fs.mkdirSync(baseDir, { recursive: true });
+    }
+    const confFileName = `${zteSubdir}_${safeIp}_${dateStamp}.conf`;
+    const fullPath = path.join(baseDir, confFileName);
+    fs.writeFileSync(fullPath, pulled.configText, 'utf8');
+    try {
+      const uid = Number(env.pureFtp.defaultUid) || 2001;
+      const gid = Number(env.pureFtp.defaultGid) || 2001;
+      fs.chownSync(baseDir, uid, gid);
+      fs.chownSync(fullPath, uid, gid);
+    } catch {
+      // ignore on non-root dev environments
+    }
+
+    await scanBackups(company.id);
+    const refreshed = await db('devices').where({ id: deviceId }).first();
+    const linesCount = pulled.configText.split('\n').length;
+    const sizeKb = (Buffer.byteLength(pulled.configText, 'utf8') / 1024).toFixed(1);
+    const preview = pulled.configText.split('\n').slice(0, 60).join('\n');
+
+    return {
+      success: true,
+      vendor: 'vsol',
+      protocol,
+      targetHost: usedHost,
+      message: `Backup VSOL coletado com sucesso (${linesCount} linhas, ${sizeKb} KB) e salvo em ${confFileName}!`,
+      output: `${preview}${linesCount > 60 ? `\n... (${linesCount - 60} linhas omitidas; baixe o .zip para ver completo)` : ''}`,
+      backupDetected: Boolean(refreshed?.last_backup_at),
+      lastBackupAt: refreshed?.last_backup_at || null,
+      lastBackupFile: refreshed?.last_backup_file || confFileName,
+    };
+  }
 
   const executeOnHost = (targetHost: string) => {
     if (vendor === 'zte') {
@@ -876,4 +1291,39 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
     lastBackupAt: refreshed?.last_backup_at || null,
     lastBackupFile: refreshed?.last_backup_file || null,
   };
+}
+
+/**
+ * Scheduled Pull Backup for VSOL OLTs (which do not support native scheduled FTP config push).
+ * Collects `show running-config` for every VSOL device whose last backup is missing or older than 20h.
+ */
+export async function runScheduledVsolBackups(): Promise<{
+  checked: number;
+  succeeded: number;
+  failed: number;
+}> {
+  const vsolDevices = await db('devices')
+    .whereRaw("LOWER(brand) LIKE '%vsol%' OR LOWER(brand) LIKE '%v-sol%'")
+    .select('id', 'name', 'last_backup_at');
+
+  const cutoffMs = Date.now() - 20 * 60 * 60 * 1000;
+  let checked = 0;
+  let succeeded = 0;
+  let failed = 0;
+
+  for (const dev of vsolDevices) {
+    const lastMs = dev.last_backup_at ? new Date(dev.last_backup_at).getTime() : 0;
+    if (lastMs > cutoffMs) continue;
+    checked++;
+    try {
+      const res = await forceDeviceBackup(Number(dev.id));
+      if (res?.success) succeeded++;
+      else failed++;
+    } catch (err) {
+      failed++;
+      console.error(`[VsolBackup] Falha em ${dev.name} (#${dev.id}):`, (err as Error).message);
+    }
+  }
+
+  return { checked, succeeded, failed };
 }

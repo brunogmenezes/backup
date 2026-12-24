@@ -10,6 +10,7 @@ import { createZipBuffer } from '../utils/zip';
 import { generateMikrotikPreConfig } from '../services/mikrotikGenerator';
 import { generateHuaweiPreConfig } from '../services/huaweiGenerator';
 import { generateZtePreConfig, sanitizeZteFolderName } from '../services/zteGenerator';
+import { generateVsolPreConfig } from '../services/vsolGenerator';
 import { resolveCompanyBackupDir } from '../services/backupScannerService';
 import {
   buildDebianInterfacesBlock,
@@ -645,20 +646,26 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
       ? vpsGreIpOnly
       : kernelSrcIp || env.pureFtp.serverHost;
 
-  const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
-  const isZte = String(device.brand || '').toLowerCase().includes('zte');
+  const brandLower = String(device.brand || '').toLowerCase();
+  const isVsol = brandLower.includes('vsol') || brandLower.includes('v-sol');
+  const isHuawei = brandLower.includes('huawei');
+  const isZte = brandLower.includes('zte');
   const vendor =
-    body.vendor === 'huawei'
-      ? 'huawei'
-      : body.vendor === 'zte'
-        ? 'zte'
-        : body.vendor === 'mikrotik'
-          ? 'mikrotik'
-          : isHuawei
-            ? 'huawei'
-            : isZte
-              ? 'zte'
-              : 'mikrotik';
+    body.vendor === 'vsol'
+      ? 'vsol'
+      : body.vendor === 'huawei'
+        ? 'huawei'
+        : body.vendor === 'zte'
+          ? 'zte'
+          : body.vendor === 'mikrotik'
+            ? 'mikrotik'
+            : isVsol
+              ? 'vsol'
+              : isHuawei
+                ? 'huawei'
+                : isZte
+                  ? 'zte'
+                  : 'mikrotik';
 
   if (vendor === 'zte') {
     try {
@@ -682,8 +689,21 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
   }
 
   const result =
-    vendor === 'zte'
-      ? generateZtePreConfig({
+    vendor === 'vsol'
+      ? generateVsolPreConfig({
+          companyName: company.name,
+          companySlug: company.slug,
+          deviceName: device.name,
+          deviceIp: device.ip_address,
+          model: device.model || '',
+          snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
+          includeSilenceAlarms: body.includeSilenceAlarms ?? true,
+          includeLocalAutoBackup: body.includeScheduledBackup ?? true,
+          includeHostname: body.includeIdentityAndClock ?? false,
+          includeSnmp: body.includeSnmp ?? false,
+        })
+      : vendor === 'zte'
+        ? generateZtePreConfig({
           companyName: company.name,
           companySlug: company.slug,
           deviceName: device.name,
@@ -808,20 +828,26 @@ devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) =
     return;
   }
 
-  const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
-  const isZte = String(device.brand || '').toLowerCase().includes('zte');
-  const vendor: 'mikrotik' | 'huawei' | 'zte' =
-    body.vendor === 'huawei'
-      ? 'huawei'
-      : body.vendor === 'zte'
-        ? 'zte'
-        : body.vendor === 'mikrotik'
-          ? 'mikrotik'
-          : isHuawei
-            ? 'huawei'
-            : isZte
-              ? 'zte'
-              : 'mikrotik';
+  const brandLower = String(device.brand || '').toLowerCase();
+  const isVsol = brandLower.includes('vsol') || brandLower.includes('v-sol');
+  const isHuawei = brandLower.includes('huawei');
+  const isZte = brandLower.includes('zte');
+  const vendor: 'mikrotik' | 'huawei' | 'zte' | 'vsol' =
+    body.vendor === 'vsol'
+      ? 'vsol'
+      : body.vendor === 'huawei'
+        ? 'huawei'
+        : body.vendor === 'zte'
+          ? 'zte'
+          : body.vendor === 'mikrotik'
+            ? 'mikrotik'
+            : isVsol
+              ? 'vsol'
+              : isHuawei
+                ? 'huawei'
+                : isZte
+                  ? 'zte'
+                  : 'mikrotik';
 
   if (vendor === 'zte') {
     try {

@@ -22,6 +22,7 @@ import { runOverdueBackupAlerts } from './services/evolutionService';
 import { runBackupRetentionCleanup } from './services/backupRetentionService';
 import { syncMikrotikChangelogs } from './services/mikrotikAdvisoryService';
 import { attachWebTerminalServer } from './services/webTerminalService';
+import { runScheduledVsolBackups } from './services/forceBackupService';
 
 async function bootstrap() {
   await runMigrations();
@@ -134,6 +135,18 @@ async function bootstrap() {
       console.error('[MikrotikAdvisor]', err)
     );
   }, 6 * 60 * 60 * 1000);
+
+  // Periodic automatic Pull Backup for VSOL OLTs (checks every 12h; runs if last backup > 20h old)
+  setTimeout(() => {
+    runScheduledVsolBackups().catch((err) =>
+      console.error('[VsolBackup]', err)
+    );
+  }, 45000);
+  setInterval(() => {
+    runScheduledVsolBackups().catch((err) =>
+      console.error('[VsolBackup]', err)
+    );
+  }, 12 * 60 * 60 * 1000);
 
   const httpServer = http.createServer(app);
   attachWebTerminalServer(httpServer);

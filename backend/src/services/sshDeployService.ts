@@ -6,13 +6,13 @@ export interface SshDeployParams {
   username: string;
   password: string;
   enablePassword?: string;
-  vendor: 'mikrotik' | 'huawei' | 'zte';
+  vendor: 'mikrotik' | 'huawei' | 'zte' | 'vsol';
   script: string;
 }
 
 export interface SshDeployResult {
   success: boolean;
-  vendor: 'mikrotik' | 'huawei' | 'zte';
+  vendor: 'mikrotik' | 'huawei' | 'zte' | 'vsol';
   targetHost: string;
   message: string;
   output: string;
@@ -371,14 +371,17 @@ function deployToZteSsh(conn: Client, params: SshDeployParams): Promise<SshDeplo
           // ignore
         }
 
-        const hasError = /(%Error|Invalid input|Unrecognized command|Error:\s+)/i.test(buffer);
+        const hasError = /(%Error|% There is no matched command|Invalid input|Unrecognized command|Error:\s+)/i.test(
+          buffer
+        );
+        const label = params.vendor === 'vsol' ? 'OLT VSOL' : 'OLT ZTE';
         finish(undefined, {
           success: !hasError,
-          vendor: 'zte',
+          vendor: params.vendor,
           targetHost: params.host,
           message: hasError
-            ? 'Comandos enviados à OLT ZTE via SSH, mas houve erro em alguma linha. Confira a saída.'
-            : 'Pré-configuração enviada e aplicada com sucesso na OLT ZTE via SSH!',
+            ? `Comandos enviados à ${label} via SSH, mas houve erro em alguma linha. Confira a saída.`
+            : `Pré-configuração enviada e aplicada com sucesso na ${label} via SSH!`,
           output: buffer.trim(),
         });
       };
@@ -406,14 +409,17 @@ function deployToZteSsh(conn: Client, params: SshDeployParams): Promise<SshDeplo
 
       stream.on('close', () => {
         if (!settled && startedCommands) {
-          const hasError = /(%Error|Invalid input|Unrecognized command|Error:\s+)/i.test(buffer);
+          const hasError = /(%Error|% There is no matched command|Invalid input|Unrecognized command|Error:\s+)/i.test(
+            buffer
+          );
+          const label = params.vendor === 'vsol' ? 'OLT VSOL' : 'OLT ZTE';
           finish(undefined, {
             success: !hasError,
-            vendor: 'zte',
+            vendor: params.vendor,
             targetHost: params.host,
             message: hasError
               ? 'Sessão encerrada com erro em alguma linha.'
-              : 'Pré-configuração aplicada na OLT ZTE via SSH!',
+              : `Pré-configuração aplicada na ${label} via SSH!`,
             output: buffer.trim(),
           });
         }
@@ -473,7 +479,7 @@ export async function deployPreConfigViaSsh(
         const res =
           params.vendor === 'huawei'
             ? await deployToHuawei(conn, params)
-            : params.vendor === 'zte'
+            : params.vendor === 'zte' || params.vendor === 'vsol'
               ? await deployToZteSsh(conn, params)
               : await deployToMikrotik(conn, params);
         finish(undefined, res);

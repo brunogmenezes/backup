@@ -42,6 +42,7 @@ const BRAND_PRESETS = [
   'MikroTik',
   'Huawei',
   'ZTE',
+  'VSOL',
   'Ubiquiti',
   'Cisco',
   'Fortinet',
@@ -477,7 +478,10 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
               </div>
             </div>
 
-            {(accessProtocol === 'telnet' || brand === 'ZTE' || brand === 'Cisco') && (
+            {(accessProtocol === 'telnet' ||
+              brand === 'ZTE' ||
+              brand === 'VSOL' ||
+              brand === 'Cisco') && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 pt-0.5">
                 <div className="sm:col-span-5">
                   <label className="mb-1 block text-xs font-medium text-slate-300">

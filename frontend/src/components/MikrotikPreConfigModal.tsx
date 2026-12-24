@@ -40,6 +40,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   const [includeGreVpn, setIncludeGreVpn] = useState(false);
   const [includeSecurityHardening, setIncludeSecurityHardening] = useState(true);
   const [includeAdminUser, setIncludeAdminUser] = useState(false);
+  const [includeSilenceAlarms, setIncludeSilenceAlarms] = useState(true);
 
   const [wanInterface, setWanInterface] = useState('ether1');
   const [backupScheduleTime, setBackupScheduleTime] = useState('03:00:00');
@@ -66,13 +67,17 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const isHuawei = Boolean(device?.brand?.toLowerCase().includes('huawei'));
-  const isZte = Boolean(device?.brand?.toLowerCase().includes('zte'));
-  const vendorType: 'mikrotik' | 'huawei' | 'zte' = isHuawei
-    ? 'huawei'
-    : isZte
-      ? 'zte'
-      : 'mikrotik';
+  const brandLower = (device?.brand || '').toLowerCase();
+  const isVsol = Boolean(brandLower.includes('vsol') || brandLower.includes('v-sol'));
+  const isHuawei = Boolean(brandLower.includes('huawei'));
+  const isZte = Boolean(brandLower.includes('zte'));
+  const vendorType: 'mikrotik' | 'huawei' | 'zte' | 'vsol' = isVsol
+    ? 'vsol'
+    : isHuawei
+      ? 'huawei'
+      : isZte
+        ? 'zte'
+        : 'mikrotik';
   const accessProtoLabel = device?.accessProtocol === 'telnet' ? 'Telnet' : 'SSH';
 
   const getGreVpsIpOnly = (dev: Device | null) =>
@@ -82,12 +87,15 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     if (!open || !device || !company) return;
     const hasGre = Boolean(device.hasGreVpn);
     const greIpOnly = getGreVpsIpOnly(device);
-    const huawei = device.brand.toLowerCase().includes('huawei');
-    const zte = device.brand.toLowerCase().includes('zte');
+    const bLower = device.brand.toLowerCase();
+    const vsol = bLower.includes('vsol') || bLower.includes('v-sol');
+    const huawei = bLower.includes('huawei');
+    const zte = bLower.includes('zte');
     setRouterOsVersion(device.routerOsVersion === 'v6' ? 'v6' : 'v7');
-    setIncludeIdentityAndClock(!huawei);
-    setIncludeSnmp(!huawei && !zte && Boolean(device.snmpCommunity));
-    setIncludeGreVpn(hasGre && !zte);
+    setIncludeIdentityAndClock(!huawei && !vsol);
+    setIncludeSilenceAlarms(true);
+    setIncludeSnmp(!huawei && !zte && !vsol && Boolean(device.snmpCommunity));
+    setIncludeGreVpn(hasGre && !zte && !vsol);
     setActivePreview('mikrotik');
     setDeployResult(null);
     setVpsFeedback('');
@@ -137,6 +145,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
             includeGreVpn,
             includeSecurityHardening,
             includeAdminUser,
+            includeSilenceAlarms,
             wanInterface,
             backupScheduleTime,
             backupInterval,
@@ -177,6 +186,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     includeGreVpn,
     includeSecurityHardening,
     includeAdminUser,
+    includeSilenceAlarms,
     wanInterface,
     backupScheduleTime,
     backupInterval,
@@ -213,7 +223,14 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
 
   const handleDeployViaSsh = async () => {
     if (!device || !script.trim()) return;
-    const selectedBlocks = isZte
+    const selectedBlocks = isVsol
+      ? [
+          includeSilenceAlarms && 'Silenciar Alarmes no Terminal',
+          includeScheduledBackup && 'Auto-Backup Local',
+          includeIdentityAndClock && 'Hostname',
+          includeSnmp && 'SNMP',
+        ].filter(Boolean)
+      : isZte
       ? [
           includeIdentityAndClock && 'Auto-Write Diário',
           includeScheduledBackup && 'Backup Automático FTP',
@@ -239,11 +256,13 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
       description: 'Os comandos selecionados serão enviados e aplicados diretamente no equipamento.',
       targetLabel: `${device.name} · ${device.ipAddress}:${device.sshPort} (${accessProtoLabel})`,
       targetSublabel: `${
-        isZte
-          ? 'ZTE ZXAN (C300 / C320)'
-          : isHuawei
-            ? 'Huawei VRP'
-            : `MikroTik RouterOS ${routerOsVersion}`
+        isVsol
+          ? 'VSOL GPON / EPON OLT'
+          : isZte
+            ? 'ZTE ZXAN (C300 / C320)'
+            : isHuawei
+              ? 'Huawei VRP'
+              : `MikroTik RouterOS ${routerOsVersion}`
       }${selectedBlocks.length > 0 ? ` • ${selectedBlocks.join(', ')}` : ''}`,
       note: 'Revise os blocos selecionados no preview antes de confirmar a aplicação.',
       confirmLabel: 'Enviar e Aplicar',
@@ -301,8 +320,15 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-semibold text-white">
-                Pré-Config {isZte ? 'ZTE ZXAN (OLT)' : isHuawei ? 'Huawei VRP' : 'MikroTik'} —{' '}
-                {device.name}
+                Pré-Config{' '}
+                {isVsol
+                  ? 'VSOL (OLT)'
+                  : isZte
+                    ? 'ZTE ZXAN (OLT)'
+                    : isHuawei
+                      ? 'Huawei VRP'
+                      : 'MikroTik'}{' '}
+                — {device.name}
               </h2>
               <p className="text-xs text-slate-400">
                 {company?.name} • {device.ipAddress} ({device.model || device.brand})
@@ -320,7 +346,12 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 overflow-y-auto flex-1">
           {/* Left Controls */}
           <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-800 p-5 space-y-4 bg-slate-950/40">
-            {isZte ? (
+            {isVsol ? (
+              <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
+                Plataforma: <strong className="text-white">VSOL GPON / EPON OLT</strong> • Envio via{' '}
+                <strong className="font-mono text-indigo-300">{accessProtoLabel}</strong>
+              </div>
+            ) : isZte ? (
               <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
                 Plataforma: <strong className="text-white">ZTE ZXAN C300 / C320</strong> • Envio via{' '}
                 <strong className="font-mono text-indigo-300">{accessProtoLabel}</strong>
@@ -366,7 +397,30 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Blocos de Configuração
               </p>
-              {(isZte
+              {(isVsol
+                ? [
+                    {
+                      label: 'Silenciar alarmes no terminal (alarm all print disable)',
+                      checked: includeSilenceAlarms,
+                      set: setIncludeSilenceAlarms,
+                    },
+                    {
+                      label: 'Auto-backup local (running-config → startup-config)',
+                      checked: includeScheduledBackup,
+                      set: setIncludeScheduledBackup,
+                    },
+                    {
+                      label: `Definir Hostname (${device.name})`,
+                      checked: includeIdentityAndClock,
+                      set: setIncludeIdentityAndClock,
+                    },
+                    {
+                      label: `SNMP Leitura (${device.snmpCommunity || 'consultoria-ro'})`,
+                      checked: includeSnmp,
+                      set: setIncludeSnmp,
+                    },
+                  ]
+                : isZte
                 ? [
                     {
                       label: 'Auto-Write Diário (salva startrun.dat)',
@@ -456,7 +510,20 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
               ))}
             </div>
 
-            {includeScheduledBackup && (
+            {isVsol ? (
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-[11px] leading-relaxed text-slate-300">
+                <p className="font-semibold text-emerald-300 mb-1">
+                  Backup Remoto Automático (Pull)
+                </p>
+                <p>
+                  OLTs VSOL salvam apenas localmente via <span className="font-mono">auto-backup</span>.
+                  Por isso, o NetSolutions coleta automaticamente o{' '}
+                  <span className="font-mono">show running-config</span> via {accessProtoLabel} a
+                  cada 24h (e também sob demanda no botão <strong>Forçar Backup</strong>), salvando
+                  o <span className="font-mono">.conf</span> limpo na pasta da empresa.
+                </p>
+              </div>
+            ) : includeScheduledBackup && (
               <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
                 <p className="text-xs font-semibold text-indigo-300">
                   Parâmetros do Backup FTP
@@ -540,7 +607,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
               </div>
             )}
 
-            {includeSecurityHardening && (
+            {!isVsol && !isZte && !isHuawei && includeSecurityHardening && (
               <div>
                 <label className="mb-1 block text-xs text-slate-400">
                   Interface WAN (para regra de bloqueio DNS)
@@ -623,7 +690,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      {isHuawei ? 'Baixar .txt' : 'Baixar .rsc'}
+                      {isHuawei || isZte || isVsol ? 'Baixar .txt' : 'Baixar .rsc'}
                     </button>
                     <button
                       type="button"
@@ -636,7 +703,9 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                       ) : (
                         <Send className="h-3.5 w-3.5" />
                       )}
-                      {deployingSsh ? 'Enviando via SSH...' : 'Enviar para Dispositivo'}
+                      {deployingSsh
+                        ? `Enviando via ${accessProtoLabel}...`
+                        : 'Enviar para Dispositivo'}
                     </button>
                   </>
                 ) : (
@@ -712,7 +781,15 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                   {script}
                 </pre>
                 <p className="mt-2.5 text-[11px] text-slate-400">
-                  Dica: No Winbox, abra <span className="font-mono text-slate-300">New Terminal</span> e cole o script acima, ou envie o arquivo <span className="font-mono text-slate-300">.rsc</span> em Files e execute <span className="font-mono text-slate-300">/import file-name={fileName}</span>.
+                  {isVsol
+                    ? `Clique em "Enviar para Dispositivo" para aplicar via ${accessProtoLabel} e já desativar o spam de alarmes no terminal da OLT.`
+                    : isZte || isHuawei
+                      ? `Clique em "Enviar para Dispositivo" para aplicar diretamente via ${accessProtoLabel}, ou copie e cole no terminal do equipamento.`
+                      : (
+                        <>
+                          Dica: No Winbox, abra <span className="font-mono text-slate-300">New Terminal</span> e cole o script acima, ou envie o arquivo <span className="font-mono text-slate-300">.rsc</span> em Files e execute <span className="font-mono text-slate-300">/import file-name={fileName}</span>.
+                        </>
+                      )}
                 </p>
               </>
             )}

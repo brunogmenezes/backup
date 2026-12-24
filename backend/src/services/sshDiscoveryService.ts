@@ -27,6 +27,13 @@ function stripAnsi(text: string): string {
   return text.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '').replace(/\r/g, '');
 }
 
+function stripVsolAlarmLines(text: string): string {
+  return text
+    .replace(/^\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+[^\r\n]*$/gm, '')
+    .replace(/^\s*value\s+\d+\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
 function extractKeyValue(block: string, key: string): string {
   const regex = new RegExp(`^\\s*${key}\\s*:\\s*(.+)$`, 'im');
   const match = block.match(regex);
@@ -329,21 +336,26 @@ export function parseHuaweiDiscoveryOutput(output: string): SshDiscoveryResult |
 }
 
 function parseZteOrGenericInteractiveOutput(output: string): SshDiscoveryResult | null {
-  const clean = stripAnsi(output);
+  const clean = stripVsolAlarmLines(stripAnsi(output));
   const promptMatches = [
     ...clean.matchAll(/(?:^|\n)([A-Za-z0-9_.-]{2,64})(?:\([^)]*\))?[#>]\s*$/gm),
   ];
   const promptHost =
     promptMatches.length > 0 ? promptMatches[promptMatches.length - 1][1] : '';
 
-  const isZte = /ZTE|ZXAN|TITAN\s+series\s+OLT|ZXA10/i.test(clean);
-  const isCisco = !isZte && /Cisco\s+IOS|Cisco\s+Systems/i.test(clean);
+  const isVsol =
+    /Hello,\s*this is (?:gpon|epon) olt platform/i.test(clean) ||
+    /Olt Device Model\s*:/i.test(clean) ||
+    /\bV1600[A-Z0-9-]*\b/i.test(clean);
+  const isZte = !isVsol && /ZTE|ZXAN|TITAN\s+series\s+OLT|ZXA10/i.test(clean);
+  const isCisco = !isVsol && !isZte && /Cisco\s+IOS|Cisco\s+Systems/i.test(clean);
 
-  if (!isZte && !isCisco && !promptHost) return null;
+  if (!isVsol && !isZte && !isCisco && !promptHost) return null;
 
-  let brand = isZte ? 'ZTE' : isCisco ? 'Cisco' : 'Outro';
+  let brand = isVsol ? 'VSOL' : isZte ? 'ZTE' : isCisco ? 'Cisco' : 'Outro';
   let model = '';
   let firmwareVersion = '';
+  let serialNumber = '';
   let uptime = '';
   let identity = promptHost;
 
@@ -352,7 +364,20 @@ function parseZteOrGenericInteractiveOutput(output: string): SshDiscoveryResult 
     identity = sysNameMatch[1].trim();
   }
 
-  if (isZte) {
+  if (isVsol) {
+    brand = 'VSOL';
+    const vsolModel = clean.match(/Olt Device Model\s*:\s*([^\r\n]+)/i);
+    const vsolSw = clean.match(/Software Version\s*:\s*([^\r\n]+)/i);
+    const vsolHw = clean.match(/Hardware Version\s*:\s*([^\r\n]+)/i);
+    const vsolSn = clean.match(/Olt Serial Number\s*:\s*([^\r\n]+)/i);
+    if (vsolModel) model = vsolModel[1].trim();
+    if (vsolSw) {
+      firmwareVersion = vsolHw
+        ? `${vsolSw[1].trim()} (HW ${vsolHw[1].trim()})`
+        : vsolSw[1].trim();
+    }
+    if (vsolSn) serialNumber = vsolSn[1].trim();
+  } else if (isZte) {
     brand = 'ZTE';
     const titanSeries = /TITAN\s+series/i.test(clean);
     const zxanProd = clean.match(/Welcome to\s+ZXAN\s+product\s+([A-Za-z0-9_-]+)/i);
@@ -388,7 +413,7 @@ function parseZteOrGenericInteractiveOutput(output: string): SshDiscoveryResult 
     firmwareVersion,
     routerOsVersion: 'v7',
     architecture: '',
-    serialNumber: '',
+    serialNumber,
     uptime,
     snmpCommunity: '',
     winboxPort: null,
@@ -408,7 +433,11 @@ function discoverViaInteractiveShell(
     let settleTimer: NodeJS.Timeout | null = null;
 
     const parseAny = (): SshDiscoveryResult | null => {
-      if (/ZTE|ZXAN|TITAN\s+series\s+OLT|ZXA10/i.test(buffer)) {
+      if (
+        /Hello,\s*this is (?:gpon|epon) olt platform|Olt Device Model|ZTE|ZXAN|TITAN\s+series\s+OLT|ZXA10/i.test(
+          buffer
+        )
+      ) {
         return parseZteOrGenericInteractiveOutput(buffer);
       }
       return (
@@ -473,7 +502,7 @@ function discoverViaInteractiveShell(
 
       stream.on('data', (chunk: Buffer) => {
         buffer += stripAnsi(chunk.toString('utf8'));
-        const tail = buffer.slice(-200);
+        const tail = stripVsolAlarmLines(buffer.slice(-360));
 
         // Huawei VRP initial password change prompt: "Change now? [Y/N]:"
         if (!answeredPasswordPrompt && /Change now\?\s*\[Y\/N\]\s*:?/i.test(buffer)) {
@@ -506,22 +535,42 @@ function discoverViaInteractiveShell(
 
         if (hasCliPrompt && sentVendorCmds === 'none') {
           sentVendorCmds = 'cli';
-          stream.write('terminal length 0\n');
-          setTimeout(() => {
-            try {
-              stream.write('show version-running\n');
-            } catch {
-              // ignore
-            }
-          }, 300);
-          setTimeout(() => {
-            try {
-              stream.write('show system-group\n');
-            } catch {
-              // ignore
-            }
-          }, 1100);
-          settleTimer = setTimeout(closeAndResolve, 2600);
+          const isVsolBanner = /Hello,\s*this is (?:gpon|epon) olt platform/i.test(buffer);
+          if (isVsolBanner) {
+            stream.write('configure terminal\n');
+            setTimeout(() => {
+              try {
+                stream.write('show version\n');
+              } catch {
+                // ignore
+              }
+            }, 400);
+            setTimeout(() => {
+              try {
+                stream.write('end\n');
+              } catch {
+                // ignore
+              }
+            }, 1300);
+            settleTimer = setTimeout(closeAndResolve, 2100);
+          } else {
+            stream.write('terminal length 0\n');
+            setTimeout(() => {
+              try {
+                stream.write('show version-running\n');
+              } catch {
+                // ignore
+              }
+            }, 300);
+            setTimeout(() => {
+              try {
+                stream.write('show system-group\n');
+              } catch {
+                // ignore
+              }
+            }, 1100);
+            settleTimer = setTimeout(closeAndResolve, 2600);
+          }
           return;
         }
 

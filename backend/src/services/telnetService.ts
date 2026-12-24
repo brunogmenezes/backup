@@ -86,17 +86,28 @@ export interface TelnetSessionParams {
   enablePassword?: string;
 }
 
+function stripVsolAlarmLines(text: string): string {
+  // VSOL OLTs print async syslog/alarm lines like:
+  // "2022/04/01 20:24:23   ONU BIP8 ERR                 PON 0/3 ONU 16 sn ..."
+  // "  value 255"
+  return text
+    .replace(/^\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+[^\r\n]*$/gm, '')
+    .replace(/^\s*value\s+\d+\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
 function extractPromptHostname(text: string): { hostname: string; mode: 'exec' | 'priv' | 'huawei' } | null {
-  const tail = text.slice(-220);
+  const cleaned = stripVsolAlarmLines(text);
+  const tail = cleaned.slice(-260);
   // Huawei VRP: <HOSTNAME>
   const hw = tail.match(/<([A-Za-z0-9_.-]{2,64})>\s*$/m);
   if (hw) return { hostname: hw[1], mode: 'huawei' };
 
-  // ZTE / Cisco / Datacom privileged prompt: OLT-ZTE-OCN# or OLT-ZTE-OCN(config)#
+  // ZTE / VSOL / Cisco / Datacom privileged prompt: OLT-ZTE-OCN# or gpon-olt(config)#
   const priv = tail.match(/(?:^|\n)([A-Za-z0-9_.-]{2,64})(?:\([^)]*\))?#\s*$/);
   if (priv) return { hostname: priv[1], mode: 'priv' };
 
-  // ZTE / Cisco user exec prompt: OLT-ZTE-OCN>
+  // ZTE / VSOL / Cisco user exec prompt: OLT-ZTE-OCN> or gpon-olt>
   const exec = tail.match(/(?:^|\n)([A-Za-z0-9_.-]{2,64})>\s*$/);
   if (exec) return { hostname: exec[1], mode: 'exec' };
 
@@ -108,23 +119,43 @@ export function parseZteDiscoveryOutput(
   hostname: string,
   cmdOutput: string
 ): SshDiscoveryResult {
-  const full = `${banner}\n${cmdOutput}`;
+  const full = stripVsolAlarmLines(`${banner}\n${cmdOutput}`);
 
   let brand = 'ZTE';
   let model = '';
   let firmwareVersion = '';
+  let serialNumber = '';
   let uptime = '';
   let snmpCommunity = '';
   let identity = hostname || '';
 
+  // Detect VSOL GPON/EPON OLT ("Hello, this is gpon olt platform" / "Olt Device Model: V1600G1-B")
+  const isVsol =
+    /Hello,\s*this is (?:gpon|epon) olt platform/i.test(full) ||
+    /Olt Device Model\s*:/i.test(full) ||
+    /\bV1600[A-Z0-9-]*\b/i.test(full);
+
   // Detect brand & model from ZTE ZXAN banner: "Welcome to ZXAN product C300 of ZTE Corporation"
   const zteBanner = full.match(/Welcome to\s+(ZXAN)\s+product\s+([A-Za-z0-9_-]+)/i);
-  if (zteBanner) {
+  if (isVsol) {
+    brand = 'VSOL';
+    const vsolModel = full.match(/Olt Device Model\s*:\s*([^\r\n]+)/i);
+    const vsolSw = full.match(/Software Version\s*:\s*([^\r\n]+)/i);
+    const vsolHw = full.match(/Hardware Version\s*:\s*([^\r\n]+)/i);
+    const vsolSn = full.match(/Olt Serial Number\s*:\s*([^\r\n]+)/i);
+    if (vsolModel) model = vsolModel[1].trim();
+    if (vsolSw) {
+      firmwareVersion = vsolHw
+        ? `${vsolSw[1].trim()} (HW ${vsolHw[1].trim()})`
+        : vsolSw[1].trim();
+    }
+    if (vsolSn) serialNumber = vsolSn[1].trim();
+  } else if (zteBanner) {
     brand = 'ZTE';
     model = `${zteBanner[1].toUpperCase()} ${zteBanner[2].toUpperCase()}`;
   } else if (/ZTE|ZXAN|ZXA10/i.test(full)) {
     brand = 'ZTE';
-    const modM = full.match(/\b(C300|C320|C600|C620|C650|C680|ZXA10[- ]?[A-Z0-9]+)\b/i);
+    const modM = full.match(/\b(C300|C320|C600|C610|C620|C650|C680|ZXA10[- ]?[A-Z0-9]+)\b/i);
     if (modM) model = `ZXAN ${modM[1].toUpperCase()}`;
   } else if (/Huawei|VRP/i.test(full)) {
     brand = 'Huawei';
@@ -154,14 +185,16 @@ export function parseZteDiscoveryOutput(
     identity = hostnameMatch[1].trim();
   }
 
-  // ZTE firmware version from `show version-running` (e.g. V1.2.5P3, V2.1.0) or `version V4.8.35`
-  const verRunning =
-    full.match(/(?:SCXM|SCXN|SCXL|SMXA|MPU|MVR|Main|Software)[^\r\n]*?\b(V\d+\.\d+(?:\.\d+)?[A-Za-z0-9_-]*)/i) ||
-    full.match(/^\s*version\s+(V?[0-9]+\.[0-9]+[^\s\r\n]*)/im) ||
-    full.match(/Software\s+Version\s*[:=]?\s*([^\r\n]+)/i) ||
-    full.match(/VRP\s+\(R\)\s+software,\s+Version\s+([^\r\n]+)/i);
-  if (verRunning && verRunning[1]) {
-    firmwareVersion = verRunning[1].trim().slice(0, 75);
+  // ZTE / generic firmware version if not already extracted
+  if (!firmwareVersion) {
+    const verRunning =
+      full.match(/(?:SCXM|SCXN|SCXL|SMXA|MPU|MVR|Main|Software)[^\r\n]*?\b(V\d+\.\d+(?:\.\d+)?[A-Za-z0-9_-]*)/i) ||
+      full.match(/^\s*version\s+(V?[0-9]+\.[0-9]+[^\s\r\n]*)/im) ||
+      full.match(/Software\s+Version\s*[:=]?\s*([^\r\n]+)/i) ||
+      full.match(/VRP\s+\(R\)\s+software,\s+Version\s+([^\r\n]+)/i);
+    if (verRunning && verRunning[1]) {
+      firmwareVersion = verRunning[1].trim().slice(0, 75);
+    }
   }
 
   // Uptime
@@ -184,7 +217,7 @@ export function parseZteDiscoveryOutput(
     firmwareVersion,
     routerOsVersion: 'v7',
     architecture: '',
-    serialNumber: '',
+    serialNumber,
     uptime,
     snmpCommunity,
     winboxPort: null,
@@ -264,6 +297,14 @@ export function discoverDeviceViaTelnet(
         await sleep(300);
         writeLine('display version');
         await sleep(900);
+      } else if (/Hello,\s*this is (?:gpon|epon) olt platform/i.test(banner)) {
+        // VSOL GPON/EPON OLT: `show version` lives inside `configure terminal`!
+        writeLine('configure terminal');
+        await sleep(400);
+        writeLine('show version');
+        await sleep(900);
+        writeLine('end');
+        await sleep(200);
       } else {
         // ZTE ZXAN / Cisco / generic CLI
         writeLine('terminal length 0');
@@ -279,7 +320,7 @@ export function discoverDeviceViaTelnet(
         }
         // Fallback for devices that don't have show version-running (e.g. Cisco / ZTE older)
         const soFar = buffer.slice(cmdStartIdx);
-        if (/Invalid|Error|Unknown/i.test(soFar) && !/V\d+\.\d+/i.test(soFar)) {
+        if (/Invalid|Error|Unknown|no matched command/i.test(soFar) && !/V\d+\.\d+/i.test(soFar)) {
           writeLine('show version');
           await sleep(800);
         }
@@ -300,12 +341,12 @@ export function discoverDeviceViaTelnet(
       if (!text) return;
       buffer += text;
 
-      const recent = buffer.slice(-260);
+      const recent = stripVsolAlarmLines(buffer.slice(-420));
 
       // Login failure detection
       if (
         (stage === 'sent_pass' || stage === 'sent_user') &&
-        /(Login incorrect|Authentication failed|Invalid username|Bad password|%Error\s+20208)/i.test(
+        /(Login incorrect|Authentication failed|Invalid username|Bad password|Bad UserName|Login Failed|%Error\s+20208)/i.test(
           recent
         )
       ) {
@@ -313,8 +354,8 @@ export function discoverDeviceViaTelnet(
         return;
       }
 
-      // Username prompt
-      if (stage === 'connecting' && /(Username|Login)\s*:\s*$/i.test(recent)) {
+      // Username prompt (tolerates async VSOL alarm lines arriving right after "Login:")
+      if (stage === 'connecting' && /(Username|Login)\s*:\s*$/im.test(recent)) {
         banner = buffer;
         stage = 'sent_user';
         socket.write(`${username}\r\n`);
@@ -322,13 +363,13 @@ export function discoverDeviceViaTelnet(
       }
 
       // Password prompt (for login or enable)
-      if (stage === 'sent_user' && /Password\s*:\s*$/i.test(recent)) {
+      if (stage === 'sent_user' && /Password\s*:\s*$/im.test(recent)) {
         stage = 'sent_pass';
         socket.write(`${password}\r\n`);
         return;
       }
 
-      if (stage === 'sent_enable' && /Password\s*:\s*$/i.test(recent)) {
+      if (stage === 'sent_enable' && /Password\s*:\s*$/im.test(recent)) {
         stage = 'sent_enable_pass';
         socket.write(`${enablePassword || password}\r\n`);
         return;
@@ -350,7 +391,7 @@ export function discoverDeviceViaTelnet(
         const prompt = extractPromptHostname(recent);
         if (prompt) {
           hostname = prompt.hostname;
-          if (prompt.mode === 'exec' && stage === 'sent_pass' && enablePassword) {
+          if (prompt.mode === 'exec' && stage === 'sent_pass') {
             stage = 'sent_enable';
             socket.write('enable\r\n');
             return;
@@ -393,7 +434,7 @@ export function discoverDeviceViaTelnet(
  */
 export function deployPreConfigViaTelnet(
   params: TelnetSessionParams & {
-    vendor: 'mikrotik' | 'huawei' | 'zte';
+    vendor: 'mikrotik' | 'huawei' | 'zte' | 'vsol';
     script: string;
   }
 ): Promise<SshDeployResult> {
@@ -484,10 +525,12 @@ export function deployPreConfigViaTelnet(
         // ignore
       }
 
-      const hasError = /(%Error|Invalid input|Unrecognized command|Error:\s+)/i.test(buffer);
+      const hasError = /(%Error|% There is no matched command|Invalid input|Unrecognized command|Error:\s+)/i.test(
+        stripVsolAlarmLines(buffer)
+      );
       finish(undefined, {
         success: !hasError,
-        vendor: params.vendor === 'huawei' ? 'huawei' : 'mikrotik',
+        vendor: params.vendor,
         targetHost: host,
         message: hasError
           ? 'Comandos enviados via Telnet, mas o equipamento reportou erro em alguma linha. Confira a saída.'
@@ -501,29 +544,31 @@ export function deployPreConfigViaTelnet(
       if (!text) return;
       buffer += text;
 
-      const recent = buffer.slice(-260);
+      const recent = stripVsolAlarmLines(buffer.slice(-420));
 
       if (
         (stage === 'sent_pass' || stage === 'sent_user') &&
-        /(Login incorrect|Authentication failed|Bad password|%Error\s+20208)/i.test(recent)
+        /(Login incorrect|Authentication failed|Bad password|Bad UserName|Login Failed|%Error\s+20208)/i.test(
+          recent
+        )
       ) {
         finish(new Error('Falha de autenticação Telnet: usuário ou senha incorretos.'));
         return;
       }
 
-      if (stage === 'connecting' && /(Username|Login)\s*:\s*$/i.test(recent)) {
+      if (stage === 'connecting' && /(Username|Login)\s*:\s*$/im.test(recent)) {
         stage = 'sent_user';
         socket.write(`${username}\r\n`);
         return;
       }
 
-      if (stage === 'sent_user' && /Password\s*:\s*$/i.test(recent)) {
+      if (stage === 'sent_user' && /Password\s*:\s*$/im.test(recent)) {
         stage = 'sent_pass';
         socket.write(`${password}\r\n`);
         return;
       }
 
-      if (stage === 'sent_enable' && /Password\s*:\s*$/i.test(recent)) {
+      if (stage === 'sent_enable' && /Password\s*:\s*$/im.test(recent)) {
         stage = 'sent_enable_pass';
         socket.write(`${enablePassword || password}\r\n`);
         return;

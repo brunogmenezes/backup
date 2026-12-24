@@ -218,11 +218,14 @@ export const CompanyDetailPage: React.FC = () => {
   const handleForceBackup = async (device: Device) => {
     const proto = device.accessProtocol === 'telnet' ? 'Telnet' : 'SSH';
     const vendorLower = (device.brand || '').toLowerCase();
-    const actionDesc = vendorLower.includes('huawei')
-      ? 'Será executado o comando "save" via SSH no Huawei VRP para disparar o envio automático para o Pure-FTPd.'
-      : vendorLower.includes('zte')
-        ? `Será executado "write" e upload FTP do arquivo startrun.dat via ${proto} na OLT ZTE.`
-        : 'Será executado o script "/system script run netsolutions-backup" via SSH no MikroTik.';
+    const actionDesc =
+      vendorLower.includes('vsol') || vendorLower.includes('v-sol')
+        ? `Será coletado o "show running-config" via ${proto} na OLT VSOL e salvo automaticamente como arquivo .conf no Pure-FTPd.`
+        : vendorLower.includes('huawei')
+          ? 'Será executado o comando "save" via SSH no Huawei VRP para disparar o envio automático para o Pure-FTPd.'
+          : vendorLower.includes('zte')
+            ? `Será executado "write" e upload FTP do arquivo startrun.dat via ${proto} na OLT ZTE.`
+            : 'Será executado o script "/system script run netsolutions-backup" via SSH no MikroTik.';
 
     const ok = await confirm({
       title: 'Forçar envio de backup agora',

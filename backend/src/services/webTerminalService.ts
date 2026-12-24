@@ -459,26 +459,29 @@ export function attachWebTerminalServer(server: http.Server): void {
 
           safeSend(ws, { type: 'data', data: text });
 
-          // Automatic login assist for Telnet devices (ZTE ZXAN, Cisco, etc.)
+          // Automatic login assist for Telnet devices (ZTE ZXAN, VSOL, Cisco, etc.)
           if (autoStage !== 'done') {
-            recentBuf = (recentBuf + text).slice(-320);
+            recentBuf = (recentBuf + text).slice(-500);
+            const cleanRecent = recentBuf
+              .replace(/^\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+[^\r\n]*$/gm, '')
+              .replace(/^\s*value\s+\d+\s*$/gm, '');
 
-            if (autoStage === 'init' && /(Username|Login)\s*:\s*$/i.test(recentBuf)) {
+            if (autoStage === 'init' && /(Username|Login)\s*:\s*$/im.test(cleanRecent)) {
               autoStage = 'sent_user';
               sock.write(`${params.username}\r\n`);
               return;
             }
-            if (autoStage === 'sent_user' && /Password\s*:\s*$/i.test(recentBuf)) {
+            if (autoStage === 'sent_user' && /Password\s*:\s*$/im.test(cleanRecent)) {
               autoStage = 'sent_pass';
               sock.write(`${params.password}\r\n`);
               return;
             }
             if (autoStage === 'sent_pass') {
-              if (/(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(recentBuf)) {
+              if (/(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(cleanRecent)) {
                 autoStage = 'done';
                 return;
               }
-              if (/(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(recentBuf)) {
+              if (/(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(cleanRecent)) {
                 if (params.enablePassword) {
                   autoStage = 'sent_enable';
                   sock.write('enable\r\n');
@@ -487,12 +490,12 @@ export function attachWebTerminalServer(server: http.Server): void {
                 }
                 return;
               }
-              if (/(Bad password|Login incorrect|Authentication failed|%Error\s+20208)/i.test(recentBuf)) {
+              if (/(Bad password|Bad UserName|Login Failed|Login incorrect|Authentication failed|%Error\s+20208)/i.test(cleanRecent)) {
                 autoStage = 'done';
                 return;
               }
             }
-            if (autoStage === 'sent_enable' && /Password\s*:\s*$/i.test(recentBuf)) {
+            if (autoStage === 'sent_enable' && /Password\s*:\s*$/im.test(cleanRecent)) {
               autoStage = 'done';
               sock.write(`${params.enablePassword}\r\n`);
             }
