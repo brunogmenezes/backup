@@ -186,3 +186,101 @@ export interface DashboardData {
     deviceCount: number;
   }>;
 }
+
+export type IpamRole = 'gre' | 'management' | 'loopback' | 'p2p' | 'clients' | 'other';
+export type IpamStatus = 'active' | 'reserved' | 'deprecated';
+
+export interface IpamPrefixSummary {
+  id: number;
+  cidr: string;
+  networkIp: string;
+  broadcastIp: string;
+  networkInt: number;
+  broadcastInt: number;
+  prefixLen: number;
+  name: string;
+  role: IpamRole;
+  defaultSubnetMask: number;
+  companyId: number | null;
+  companyName: string | null;
+  vlan: string;
+  description: string;
+  totalIps: number;
+  usedIps: number;
+  availableIps: number;
+  utilizationPercent: number;
+  allocationCount: number;
+  nextAvailable: {
+    mask: number;
+    subnetCidr: string;
+    vpsTunnelIp: string;
+    remoteTunnelIp: string;
+    availableBlocks: number;
+  } | null;
+  createdAt?: string;
+}
+
+export interface IpamAllocation {
+  id: number | null;
+  prefixId: number;
+  cidr: string;
+  networkInt: number;
+  broadcastInt: number;
+  prefixLen: number;
+  status: IpamStatus;
+  source: 'ipam' | 'device' | 'vps';
+  label: string;
+  companyId: number | null;
+  companyName: string | null;
+  deviceId: number | null;
+  deviceName: string | null;
+  greInterface: string | null;
+  vpsTunnelIp: string;
+  remoteTunnelIp: string;
+  notes: string;
+  createdAt?: string;
+}
+
+export interface IpamFreeGap {
+  startInt: number;
+  endInt: number;
+  startIp: string;
+  endIp: string;
+  size: number;
+  availableBlocks: number;
+  firstBlockCidr: string | null;
+  firstVpsTunnelIp: string | null;
+  firstRemoteTunnelIp: string | null;
+}
+
+export interface IpamBlockCell {
+  cidr: string;
+  networkInt: number;
+  broadcastInt: number;
+  vpsTunnelIp: string;
+  remoteTunnelIp: string;
+  state: 'free' | 'active' | 'reserved' | 'deprecated';
+  allocation: IpamAllocation | null;
+}
+
+export interface IpamPrefixDetail {
+  prefix: IpamPrefixSummary;
+  allocations: IpamAllocation[];
+  gaps: IpamFreeGap[];
+  gridMask: number;
+  gridBlocks: IpamBlockCell[];
+  gridTruncated: boolean;
+}
+
+export interface GreSubnetSuggestion {
+  prefixId: number;
+  prefixCidr: string;
+  prefixName: string;
+  role: IpamRole;
+  mask: number;
+  subnetCidr: string;
+  vpsTunnelIp: string;
+  remoteTunnelIp: string;
+  availableBlocks: number;
+  utilizationPercent: number;
+}

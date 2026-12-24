@@ -8,6 +8,10 @@ import {
   removeVpsGreTunnel,
 } from '../services/vpsGreService';
 import { env } from '../config/env';
+import {
+  releaseGreAllocationByInterface,
+  syncGreAllocationInIpam,
+} from '../services/ipamService';
 
 export const greRouter = Router();
 greRouter.use(requireAuth);
@@ -53,6 +57,16 @@ greRouter.post('/tunnels', async (req: Request, res: Response) => {
       companyName: body.companyName || 'Manual',
       deviceName: body.deviceName || '',
     });
+    if (body.vpsTunnelIp) {
+      await syncGreAllocationInIpam({
+        tunnelCidr: String(body.vpsTunnelIp),
+        label: `GRE ${String(body.interfaceName || '').trim().toLowerCase()}${
+          body.companyName ? ` — ${String(body.companyName).trim()}` : ''
+        }`,
+        greInterface: String(body.interfaceName || '').trim().toLowerCase() || null,
+        notes: body.remotePublicIp ? `Peer remoto: ${String(body.remotePublicIp).trim()}` : '',
+      });
+    }
     res.status(201).json(result);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
@@ -62,7 +76,9 @@ greRouter.post('/tunnels', async (req: Request, res: Response) => {
 // DELETE /api/gre/tunnels/:iface
 greRouter.delete('/tunnels/:iface', async (req: Request, res: Response) => {
   try {
-    const result = await removeVpsGreTunnel(String(req.params.iface));
+    const iface = String(req.params.iface);
+    const result = await removeVpsGreTunnel(iface);
+    await releaseGreAllocationByInterface(iface);
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });

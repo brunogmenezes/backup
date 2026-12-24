@@ -241,6 +241,71 @@ export async function runMigrations(): Promise<void> {
     });
   }
 
+  // 9. IPAM Prefixes (Redes / Blocos CIDR estilo NetBox)
+  const hasIpamPrefixes = await db.schema.hasTable('ipam_prefixes');
+  if (!hasIpamPrefixes) {
+    await db.schema.createTable('ipam_prefixes', (table) => {
+      table.increments('id').primary();
+      table.string('cidr', 64).notNullable().unique();
+      table.bigInteger('network_int').unsigned().notNullable();
+      table.bigInteger('broadcast_int').unsigned().notNullable();
+      table.integer('prefix_len').notNullable();
+      table.string('name', 120).notNullable();
+      table.string('role', 32).notNullable().defaultTo('gre'); // gre | management | loopback | p2p | clients | other
+      table.integer('default_subnet_mask').notNullable().defaultTo(30); // 30 | 31 | 32
+      table
+        .integer('company_id')
+        .unsigned()
+        .nullable()
+        .references('id')
+        .inTable('companies')
+        .onDelete('SET NULL');
+      table.string('vlan', 40).nullable();
+      table.text('description').nullable();
+      table.timestamp('created_at').defaultTo(db.fn.now());
+      table.timestamp('updated_at').defaultTo(db.fn.now());
+    });
+  }
+
+  // 10. IPAM Allocations (Sub-redes e IPs em uso / reservados dentro de cada prefixo)
+  const hasIpamAllocations = await db.schema.hasTable('ipam_allocations');
+  if (!hasIpamAllocations) {
+    await db.schema.createTable('ipam_allocations', (table) => {
+      table.increments('id').primary();
+      table
+        .integer('prefix_id')
+        .unsigned()
+        .notNullable()
+        .references('id')
+        .inTable('ipam_prefixes')
+        .onDelete('CASCADE');
+      table.string('cidr', 64).notNullable();
+      table.bigInteger('network_int').unsigned().notNullable();
+      table.bigInteger('broadcast_int').unsigned().notNullable();
+      table.integer('prefix_len').notNullable();
+      table.string('status', 24).notNullable().defaultTo('active'); // active | reserved | deprecated
+      table.string('label', 160).notNullable();
+      table
+        .integer('company_id')
+        .unsigned()
+        .nullable()
+        .references('id')
+        .inTable('companies')
+        .onDelete('SET NULL');
+      table
+        .integer('device_id')
+        .unsigned()
+        .nullable()
+        .references('id')
+        .inTable('devices')
+        .onDelete('SET NULL');
+      table.string('gre_interface', 32).nullable();
+      table.text('notes').nullable();
+      table.timestamp('created_at').defaultTo(db.fn.now());
+      table.timestamp('updated_at').defaultTo(db.fn.now());
+    });
+  }
+
   // Seed default admin user if table is empty
   const existingUsers = await db('users').count<{ count: number | string }>('id as count').first();
   const totalUsers = Number(existingUsers?.count ?? 0);

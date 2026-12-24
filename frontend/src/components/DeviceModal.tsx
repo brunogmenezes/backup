@@ -8,9 +8,11 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertCircle,
+  Sparkles,
+  Layers,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
-import { Device } from '../types';
+import { Device, GreSubnetSuggestion } from '../types';
 
 interface DeviceModalProps {
   open: boolean;
@@ -87,6 +89,12 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // IPAM automatic suggestions for GRE tunnels
+  const [ipamSuggestions, setIpamSuggestions] = useState<GreSubnetSuggestion[]>([]);
+  const [ipamMask, setIpamMask] = useState<30 | 31 | null>(null);
+  const [selectedPoolId, setSelectedPoolId] = useState<number | null>(null);
+  const [loadingIpam, setLoadingIpam] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setError('');
@@ -139,7 +147,49 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
     }
   }, [open, device, defaultGreInterfaceName]);
 
+  useEffect(() => {
+    if (!open || !hasGreVpn) return;
+    let cancelled = false;
+    setLoadingIpam(true);
+    const qs = ipamMask ? `?mask=${ipamMask}` : '';
+    apiFetch<GreSubnetSuggestion[]>(`/ipam/gre-suggestions${qs}`)
+      .then((list) => {
+        if (cancelled) return;
+        setIpamSuggestions(list);
+        if (list.length > 0) {
+          const activePool =
+            list.find((s) => s.prefixId === selectedPoolId) || list[0];
+          setSelectedPoolId(activePool.prefixId);
+          // Auto-fill tunnel IPs automatically when enabling GRE on a device without tunnel IPs yet
+          if (!greVpsTunnelIp.trim() && !device?.greVpsTunnelIp) {
+            setGreVpsTunnelIp(activePool.vpsTunnelIp);
+            setGreTunnelIp(activePool.remoteTunnelIp);
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setIpamSuggestions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingIpam(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, hasGreVpn, ipamMask]);
+
   if (!open) return null;
+
+  const activeSuggestion =
+    ipamSuggestions.find((s) => s.prefixId === selectedPoolId) ||
+    ipamSuggestions[0] ||
+    null;
+
+  const applyIpamSuggestion = (sug: GreSubnetSuggestion) => {
+    setGreVpsTunnelIp(sug.vpsTunnelIp);
+    setGreTunnelIp(sug.remoteTunnelIp);
+  };
 
   const handleSshDiscover = async () => {
     setSshStatus(null);
@@ -532,6 +582,93 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
 
             {hasGreVpn && (
               <div className="space-y-3 pt-1">
+                {/* IPAM Next Free Subnet Suggestion Bar */}
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>IPAM — Próxima Sub-rede Disponível</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] text-slate-400 mr-1">Máscara:</span>
+                      {([null, 30, 31] as Array<30 | 31 | null>).map((m) => (
+                        <button
+                          key={String(m)}
+                          type="button"
+                          onClick={() => setIpamMask(m)}
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium cursor-pointer ${
+                            ipamMask === m
+                              ? 'ns-nav-active'
+                              : 'border-slate-700 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {m === null ? 'Padrão' : `/${m}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {loadingIpam ? (
+                    <p className="text-[11px] text-slate-400">
+                      Consultando blocos livres no IPAM...
+                    </p>
+                  ) : activeSuggestion ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        {ipamSuggestions.length > 1 && (
+                          <select
+                            value={activeSuggestion.prefixId}
+                            onChange={(e) => {
+                              const nextId = Number(e.target.value);
+                              setSelectedPoolId(nextId);
+                              const chosen = ipamSuggestions.find(
+                                (s) => s.prefixId === nextId
+                              );
+                              if (chosen) applyIpamSuggestion(chosen);
+                            }}
+                            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-mono text-white focus:border-emerald-500 focus:outline-none"
+                          >
+                            {ipamSuggestions.map((s) => (
+                              <option key={s.prefixId} value={s.prefixId}>
+                                {s.prefixCidr} — {s.prefixName} ({s.availableBlocks} livres)
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <div className="text-[11px] text-slate-300">
+                          <span className="font-mono font-bold text-white">
+                            {activeSuggestion.subnetCidr}
+                          </span>{' '}
+                          <span className="font-mono text-slate-400">
+                            (VPS {activeSuggestion.vpsTunnelIp} ↔ Remoto{' '}
+                            {activeSuggestion.remoteTunnelIp})
+                          </span>
+                          <span className="ml-1.5 text-slate-400">
+                            • {activeSuggestion.prefixName} ({activeSuggestion.availableBlocks}{' '}
+                            livre{activeSuggestion.availableBlocks === 1 ? '' : 's'})
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => applyIpamSuggestion(activeSuggestion)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer"
+                      >
+                        <Layers className="h-3 w-3" />
+                        Aplicar Livre
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      Nenhuma rede com blocos livres no IPAM. Cadastre uma faixa (ex:{' '}
+                      <code className="text-slate-300">172.16.0.0/24</code>) na aba{' '}
+                      <strong className="text-slate-200">IPAM & Redes</strong> para sugestão
+                      automática.
+                    </p>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">

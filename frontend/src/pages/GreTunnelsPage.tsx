@@ -1,7 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Network, RefreshCw, Plus, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  Network,
+  RefreshCw,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  Layers,
+} from 'lucide-react';
 import { apiFetch } from '../api/client';
-import { ParsedVpsTunnel } from '../types';
+import { GreSubnetSuggestion, ParsedVpsTunnel } from '../types';
 import { useConfirm } from '../context/ConfirmContext';
 
 interface GreListResponse {
@@ -25,10 +34,33 @@ export const GreTunnelsPage: React.FC = () => {
   const [companyName, setCompanyName] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // IPAM suggestions
+  const [ipamSuggestions, setIpamSuggestions] = useState<GreSubnetSuggestion[]>([]);
+  const [selectedPoolId, setSelectedPoolId] = useState<number | null>(null);
+  const [ipamMask, setIpamMask] = useState<30 | 31 | null>(null);
+
+  const loadSuggestions = async (maskOverride: 30 | 31 | null = ipamMask) => {
+    try {
+      const qs = maskOverride ? `?mask=${maskOverride}` : '';
+      const list = await apiFetch<GreSubnetSuggestion[]>(`/ipam/gre-suggestions${qs}`);
+      setIpamSuggestions(list);
+      if (list.length > 0) {
+        setSelectedPoolId((prev) =>
+          prev && list.some((s) => s.prefixId === prev) ? prev : list[0].prefixId
+        );
+      }
+    } catch {
+      setIpamSuggestions([]);
+    }
+  };
+
   const loadTunnels = async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<GreListResponse>('/gre/tunnels');
+      const [res] = await Promise.all([
+        apiFetch<GreListResponse>('/gre/tunnels'),
+        loadSuggestions(),
+      ]);
       setData(res);
     } finally {
       setLoading(false);
@@ -37,7 +69,18 @@ export const GreTunnelsPage: React.FC = () => {
 
   useEffect(() => {
     loadTunnels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    loadSuggestions(ipamMask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ipamMask]);
+
+  const activeSuggestion =
+    ipamSuggestions.find((s) => s.prefixId === selectedPoolId) ||
+    ipamSuggestions[0] ||
+    null;
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,9 +202,56 @@ export const GreTunnelsPage: React.FC = () => {
         autoComplete="off"
         className="glass-panel rounded-2xl p-5 space-y-4"
       >
-        <div className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Network className="h-4 w-4 text-cyan-400" />
-          Criar e Subir Novo Túnel GRE na VPS
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Network className="h-4 w-4 text-cyan-400" />
+            Criar e Subir Novo Túnel GRE na VPS
+          </div>
+          {activeSuggestion && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex items-center gap-1">
+                {([null, 30, 31] as Array<30 | 31 | null>).map((m) => (
+                  <button
+                    key={String(m)}
+                    type="button"
+                    onClick={() => setIpamMask(m)}
+                    className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium cursor-pointer ${
+                      ipamMask === m
+                        ? 'ns-nav-active'
+                        : 'border-slate-700 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {m === null ? 'Padrão' : `/${m}`}
+                  </button>
+                ))}
+              </div>
+              {ipamSuggestions.length > 1 && (
+                <select
+                  value={activeSuggestion.prefixId}
+                  onChange={(e) => setSelectedPoolId(Number(e.target.value))}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-mono text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  {ipamSuggestions.map((s) => (
+                    <option key={s.prefixId} value={s.prefixId}>
+                      {s.prefixCidr} ({s.availableBlocks} livres)
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => setVpsTunnelIp(activeSuggestion.vpsTunnelIp)}
+                title={`Próxima rede livre em ${activeSuggestion.prefixName}: ${activeSuggestion.subnetCidr} (VPS ${activeSuggestion.vpsTunnelIp} ↔ Remoto ${activeSuggestion.remoteTunnelIp})`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>
+                  IPAM livre: <span className="font-mono">{activeSuggestion.vpsTunnelIp}</span>
+                </span>
+                <Layers className="h-3 w-3 opacity-80" />
+              </button>
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input

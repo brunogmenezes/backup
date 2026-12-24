@@ -12,6 +12,7 @@ import { devicesRouter } from './routes/devices';
 import { pureFtpRouter } from './routes/pureftp';
 import { greRouter } from './routes/gre';
 import { evolutionRouter } from './routes/evolution';
+import { ipamRouter } from './routes/ipam';
 import { scanBackups } from './services/backupScannerService';
 import { checkAllHeartbeats } from './services/heartbeatService';
 import { auditAllDevicesViaSsh } from './services/sshAuditService';
@@ -55,6 +56,7 @@ async function bootstrap() {
   app.use('/api/pureftp', pureFtpRouter);
   app.use('/api/gre', greRouter);
   app.use('/api/evolution', evolutionRouter);
+  app.use('/api/ipam', ipamRouter);
 
   // Serve built frontend in production (single container / PM2 VPS deploy)
   const frontendDist = path.resolve(__dirname, '../../frontend/dist');

@@ -25,6 +25,10 @@ import {
   serializeSshCheckRow,
 } from '../services/sshAuditService';
 import { deployPreConfigViaSsh } from '../services/sshDeployService';
+import {
+  releaseGreAllocationByDevice,
+  syncGreAllocationInIpam,
+} from '../services/ipamService';
 
 export const devicesRouter = Router();
 devicesRouter.use(requireAuth);
@@ -226,6 +230,19 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
     updated_at: db.fn.now(),
   });
 
+  if (data.hasGreVpn && greVpsTunnelIp) {
+    await syncGreAllocationInIpam({
+      tunnelCidr: greVpsTunnelIp,
+      label: greInterfaceName
+        ? `GRE ${greInterfaceName} — ${data.name.trim()}`
+        : `GRE ${data.name.trim()}`,
+      companyId: data.companyId,
+      deviceId: insertedId,
+      greInterface: greInterfaceName || null,
+      notes: greRemoteIp ? `Peer remoto: ${greRemoteIp}` : '',
+    });
+  }
+
   const created = await db('devices').where({ id: insertedId }).first();
   res.status(201).json({ ...serializeDevice(created), vpsMessage });
 });
@@ -346,6 +363,22 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
   }
 
   await db('devices').where({ id }).update(updatePayload);
+
+  if (data.hasGreVpn && greVpsTunnelIp) {
+    await syncGreAllocationInIpam({
+      tunnelCidr: greVpsTunnelIp,
+      label: greInterfaceName
+        ? `GRE ${greInterfaceName} — ${data.name.trim()}`
+        : `GRE ${data.name.trim()}`,
+      companyId: existing.company_id,
+      deviceId: id,
+      greInterface: greInterfaceName || null,
+      notes: greRemoteIp ? `Peer remoto: ${greRemoteIp}` : '',
+    });
+  } else {
+    await releaseGreAllocationByDevice(id);
+  }
+
   const updated = await db('devices').where({ id }).first();
   res.json({ ...serializeDevice(updated), vpsMessage });
 });
@@ -353,6 +386,7 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
 // DELETE /api/devices/:id
 devicesRouter.delete('/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
+  await releaseGreAllocationByDevice(id);
   const deleted = await db('devices').where({ id }).del();
   if (!deleted) {
     res.status(404).json({ error: 'Dispositivo não encontrado.' });
