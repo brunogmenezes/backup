@@ -23,6 +23,7 @@ const configSchema = z.object({
   notifySshChanges: z.boolean().optional(),
   notifyBackupOverdue: z.boolean().optional(),
   backupOverdueDays: z.number().int().min(1).max(90).optional(),
+  ignoreSslErrors: z.boolean().optional(),
 });
 
 // GET /api/evolution/config
@@ -41,6 +42,7 @@ evolutionRouter.get('/config', async (_req: Request, res: Response) => {
     notifySshChanges: cfg.notifySshChanges,
     notifyBackupOverdue: cfg.notifyBackupOverdue,
     backupOverdueDays: cfg.backupOverdueDays,
+    ignoreSslErrors: cfg.ignoreSslErrors,
   });
 });
 
@@ -66,6 +68,7 @@ evolutionRouter.put('/config', async (req: Request, res: Response) => {
       notifySshChanges: saved.notifySshChanges,
       notifyBackupOverdue: saved.notifyBackupOverdue,
       backupOverdueDays: saved.backupOverdueDays,
+      ignoreSslErrors: saved.ignoreSslErrors,
     },
     connection: status,
   });
@@ -81,6 +84,8 @@ evolutionRouter.post('/status', async (req: Request, res: Response) => {
       typeof body.instanceName === 'string' && body.instanceName.trim()
         ? body.instanceName
         : undefined,
+    ignoreSslErrors:
+      typeof body.ignoreSslErrors === 'boolean' ? body.ignoreSslErrors : undefined,
   });
   res.json(status);
 });

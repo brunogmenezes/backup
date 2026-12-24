@@ -23,6 +23,7 @@ interface EvolutionConfigResponse {
   notifySshChanges: boolean;
   notifyBackupOverdue: boolean;
   backupOverdueDays: number;
+  ignoreSslErrors: boolean;
 }
 
 interface EvolutionStatusResponse {
@@ -76,6 +77,7 @@ export const EvolutionPage: React.FC = () => {
   const [notifySshChanges, setNotifySshChanges] = useState(true);
   const [notifyBackupOverdue, setNotifyBackupOverdue] = useState(true);
   const [backupOverdueDays, setBackupOverdueDays] = useState(3);
+  const [ignoreSslErrors, setIgnoreSslErrors] = useState(false);
 
   const [connStatus, setConnStatus] = useState<EvolutionStatusResponse | null>(null);
   const [checkingConn, setCheckingConn] = useState(false);
@@ -102,6 +104,7 @@ export const EvolutionPage: React.FC = () => {
     setNotifySshChanges(cfg.notifySshChanges);
     setNotifyBackupOverdue(cfg.notifyBackupOverdue);
     setBackupOverdueDays(cfg.backupOverdueDays || 3);
+    setIgnoreSslErrors(Boolean(cfg.ignoreSslErrors));
     setLogs(logRows);
 
     if (cfg.baseUrl && cfg.instanceName && cfg.hasApiKey) {
@@ -116,7 +119,7 @@ export const EvolutionPage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify(
           useFormOverrides
-            ? { baseUrl, apiKey: apiKey || undefined, instanceName }
+            ? { baseUrl, apiKey: apiKey || undefined, instanceName, ignoreSslErrors }
             : {}
         ),
       });
@@ -152,6 +155,7 @@ export const EvolutionPage: React.FC = () => {
           notifySshChanges,
           notifyBackupOverdue,
           backupOverdueDays: Number(backupOverdueDays) || 3,
+          ignoreSslErrors,
         }),
       });
       setApiKey('');
@@ -379,6 +383,21 @@ export const EvolutionPage: React.FC = () => {
               placeholder="Grupo NOC ou número padrão"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
             />
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="inline-flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ignoreSslErrors}
+                onChange={(e) => setIgnoreSslErrors(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500"
+              />
+              <span>
+                Aceitar certificado SSL autoassinado / IP direto{' '}
+                <span className="text-slate-500">(marque se usar https://IP sem domínio SSL válido)</span>
+              </span>
+            </label>
           </div>
         </div>
 

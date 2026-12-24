@@ -182,7 +182,16 @@ export async function runMigrations(): Promise<void> {
       table.boolean('notify_ssh_changes').notNullable().defaultTo(true);
       table.boolean('notify_backup_overdue').notNullable().defaultTo(true);
       table.integer('backup_overdue_days').notNullable().defaultTo(3);
+      table.boolean('ignore_ssl_errors').notNullable().defaultTo(false);
       table.timestamp('updated_at').defaultTo(db.fn.now());
+    });
+  }
+
+  // Incremental column migration on evolution_config
+  const hasIgnoreSsl = await db.schema.hasColumn('evolution_config', 'ignore_ssl_errors');
+  if (!hasIgnoreSsl) {
+    await db.schema.alterTable('evolution_config', (t) => {
+      t.boolean('ignore_ssl_errors').notNullable().defaultTo(false);
     });
   }
 

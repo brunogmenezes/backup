@@ -1,3 +1,5 @@
+import http from 'http';
+import https from 'https';
 import { db } from '../db/connection';
 import { decryptSecret, encryptSecret } from '../utils/crypto';
 import type { DeviceFieldChange } from './sshAuditService';
@@ -12,6 +14,7 @@ export interface EvolutionConfig {
   notifySshChanges: boolean;
   notifyBackupOverdue: boolean;
   backupOverdueDays: number;
+  ignoreSslErrors: boolean;
 }
 
 export interface EvolutionConnectionStatus {
@@ -30,6 +33,68 @@ function normalizeBaseUrl(raw: string): string {
   return clean;
 }
 
+function evolutionHttpRequest(params: {
+  url: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  ignoreSslErrors: boolean;
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; status: number; json: Record<string, unknown>; raw: string }> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(params.url);
+    const isHttps = parsed.protocol === 'https:';
+    const transport = isHttps ? https : http;
+
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: params.method,
+        headers: params.headers,
+        timeout: params.timeoutMs ?? 10000,
+        ...(isHttps ? { rejectUnauthorized: !params.ignoreSslErrors } : {}),
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (chunk: Buffer) => {
+          raw += chunk.toString('utf8');
+        });
+        res.on('end', () => {
+          const status = res.statusCode || 0;
+          let json: Record<string, unknown> = {};
+          try {
+            json = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+          } catch {
+            json = {};
+          }
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            json,
+            raw,
+          });
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('TIMEOUT'));
+    });
+
+    req.on('error', (err) => {
+      reject(err);
+    });
+
+    if (params.body) {
+      req.write(params.body);
+    }
+    req.end();
+  });
+}
+
 export async function getEvolutionConfig(): Promise<EvolutionConfig> {
   const row = await db('evolution_config').orderBy('id', 'asc').first();
   if (!row) {
@@ -43,6 +108,7 @@ export async function getEvolutionConfig(): Promise<EvolutionConfig> {
       notifySshChanges: true,
       notifyBackupOverdue: true,
       backupOverdueDays: 3,
+      ignoreSslErrors: false,
     };
   }
   return {
@@ -55,6 +121,7 @@ export async function getEvolutionConfig(): Promise<EvolutionConfig> {
     notifySshChanges: Boolean(row.notify_ssh_changes),
     notifyBackupOverdue: Boolean(row.notify_backup_overdue),
     backupOverdueDays: Number(row.backup_overdue_days || 3),
+    ignoreSslErrors: Boolean(row.ignore_ssl_errors),
   };
 }
 
@@ -94,6 +161,10 @@ export async function saveEvolutionConfig(
       input.backupOverdueDays !== undefined
         ? Math.max(1, Math.min(90, Number(input.backupOverdueDays) || 3))
         : current.backupOverdueDays,
+    ignoreSslErrors:
+      input.ignoreSslErrors !== undefined
+        ? Boolean(input.ignoreSslErrors)
+        : current.ignoreSslErrors,
   };
 
   const payload = {
@@ -106,6 +177,7 @@ export async function saveEvolutionConfig(
     notify_ssh_changes: next.notifySshChanges,
     notify_backup_overdue: next.notifyBackupOverdue,
     backup_overdue_days: next.backupOverdueDays,
+    ignore_ssl_errors: next.ignoreSslErrors,
     updated_at: db.fn.now(),
   };
 
@@ -120,12 +192,21 @@ export async function saveEvolutionConfig(
 }
 
 export async function checkEvolutionConnection(
-  override?: { baseUrl?: string; apiKey?: string; instanceName?: string }
+  override?: {
+    baseUrl?: string;
+    apiKey?: string;
+    instanceName?: string;
+    ignoreSslErrors?: boolean;
+  }
 ): Promise<EvolutionConnectionStatus> {
   const cfg = await getEvolutionConfig();
   const baseUrl = normalizeBaseUrl(override?.baseUrl ?? cfg.baseUrl);
   const apiKey = (override?.apiKey?.trim() || cfg.apiKey || '').trim();
   const instanceName = (override?.instanceName ?? cfg.instanceName).trim();
+  const ignoreSslErrors =
+    override?.ignoreSslErrors !== undefined
+      ? Boolean(override.ignoreSslErrors)
+      : cfg.ignoreSslErrors;
 
   if (!baseUrl || !apiKey || !instanceName) {
     return {
@@ -136,17 +217,16 @@ export async function checkEvolutionConnection(
     };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-
   try {
     const url = `${baseUrl}/instance/connectionState/${encodeURIComponent(instanceName)}`;
-    const res = await fetch(url, {
+    const res = await evolutionHttpRequest({
+      url,
       method: 'GET',
       headers: { apikey: apiKey },
-      signal: controller.signal,
+      ignoreSslErrors,
+      timeoutMs: 8000,
     });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const body = res.json;
 
     if (!res.ok) {
       const errMsg =
@@ -176,18 +256,16 @@ export async function checkEvolutionConnection(
         : `Instância "${instanceName}" não conectada (estado atual: ${state}).`,
     };
   } catch (err) {
-    const e = err as Error & { name?: string };
+    const e = err as Error & { code?: string };
     return {
       connected: false,
       state: 'unreachable',
       instanceName,
       message:
-        e.name === 'AbortError'
+        e.message === 'TIMEOUT'
           ? `Tempo esgotado ao conectar em ${baseUrl}.`
-          : `Não foi possível acessar ${baseUrl}: ${e.message}`,
+          : `Não foi possível acessar ${baseUrl}: ${e.message}${e.code ? ` (${e.code})` : ''}`,
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -254,23 +332,19 @@ export async function sendEvolutionMessage(params: {
   const url = `${cfg.baseUrl}/message/sendText/${encodeURIComponent(cfg.instanceName)}`;
 
   const postPayload = async (bodyObj: Record<string, unknown>) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: cfg.apiKey,
-        },
-        body: JSON.stringify(bodyObj),
-        signal: controller.signal,
-      });
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      return { ok: res.ok, status: res.status, json };
-    } finally {
-      clearTimeout(timer);
-    }
+    const bodyStr = JSON.stringify(bodyObj);
+    return evolutionHttpRequest({
+      url,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': String(Buffer.byteLength(bodyStr)),
+        apikey: cfg.apiKey,
+      },
+      body: bodyStr,
+      ignoreSslErrors: cfg.ignoreSslErrors,
+      timeoutMs: 10000,
+    });
   };
 
   try {
