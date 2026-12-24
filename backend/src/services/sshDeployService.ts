@@ -5,13 +5,14 @@ export interface SshDeployParams {
   port: number;
   username: string;
   password: string;
-  vendor: 'mikrotik' | 'huawei';
+  enablePassword?: string;
+  vendor: 'mikrotik' | 'huawei' | 'zte';
   script: string;
 }
 
 export interface SshDeployResult {
   success: boolean;
-  vendor: 'mikrotik' | 'huawei';
+  vendor: 'mikrotik' | 'huawei' | 'zte';
   targetHost: string;
   message: string;
   output: string;
@@ -302,6 +303,125 @@ function deployToHuawei(conn: Client, params: SshDeployParams): Promise<SshDeplo
   });
 }
 
+function deployToZteSsh(conn: Client, params: SshDeployParams): Promise<SshDeployResult> {
+  const commands = params.script
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#') && !line.startsWith('!'));
+
+  if (commands.length === 0) {
+    return Promise.reject(new Error('Nenhum comando válido encontrado no script ZTE.'));
+  }
+
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    let settled = false;
+    let startedCommands = false;
+    let sentEnable = false;
+
+    const finish = (err?: Error, res?: SshDeployResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(globalTimer);
+      if (err) reject(err);
+      else if (res) resolve(res);
+    };
+
+    const globalTimer = setTimeout(() => {
+      finish(new Error('Tempo esgotado durante a aplicação dos comandos na OLT ZTE via SSH.'));
+    }, 35000);
+
+    conn.shell({ term: 'vt100', cols: 160, rows: 40 }, (err, stream) => {
+      if (err) {
+        finish(new Error(`Falha ao abrir shell SSH ZTE: ${err.message}`));
+        return;
+      }
+
+      const runCommands = async () => {
+        const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        stream.write('terminal length 0\n');
+        await sleep(300);
+
+        for (const cmd of commands) {
+          const beforeLen = buffer.length;
+          stream.write(`${cmd}\n`);
+          const isSlow = /^(write|save|upload|commit)/i.test(cmd);
+          if (isSlow) {
+            for (let attempt = 0; attempt < 16; attempt++) {
+              await sleep(500);
+              const delta = buffer.slice(beforeLen);
+              if (/\[Y\/N\]\s*:?\s*$/i.test(delta.slice(-80))) {
+                stream.write('y\n');
+                continue;
+              }
+              if (attempt >= 2 && /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(delta.slice(-160))) {
+                break;
+              }
+            }
+          } else {
+            await sleep(450);
+          }
+        }
+
+        await sleep(350);
+        try {
+          stream.write('exit\n');
+          stream.end();
+        } catch {
+          // ignore
+        }
+
+        const hasError = /(%Error|Invalid input|Unrecognized command|Error:\s+)/i.test(buffer);
+        finish(undefined, {
+          success: !hasError,
+          vendor: 'zte',
+          targetHost: params.host,
+          message: hasError
+            ? 'Comandos enviados à OLT ZTE via SSH, mas houve erro em alguma linha. Confira a saída.'
+            : 'Pré-configuração enviada e aplicada com sucesso na OLT ZTE via SSH!',
+          output: buffer.trim(),
+        });
+      };
+
+      stream.on('data', (chunk: Buffer) => {
+        buffer += stripAnsi(chunk.toString('utf8'));
+        const tail = buffer.slice(-200);
+
+        if (sentEnable && !startedCommands && /Password\s*:\s*$/i.test(tail)) {
+          stream.write(`${params.enablePassword || params.password}\n`);
+          return;
+        }
+
+        if (!startedCommands && /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(tail)) {
+          startedCommands = true;
+          runCommands().catch((e) => finish(e as Error));
+          return;
+        }
+
+        if (!startedCommands && !sentEnable && /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(tail)) {
+          sentEnable = true;
+          stream.write('enable\n');
+        }
+      });
+
+      stream.on('close', () => {
+        if (!settled && startedCommands) {
+          const hasError = /(%Error|Invalid input|Unrecognized command|Error:\s+)/i.test(buffer);
+          finish(undefined, {
+            success: !hasError,
+            vendor: 'zte',
+            targetHost: params.host,
+            message: hasError
+              ? 'Sessão encerrada com erro em alguma linha.'
+              : 'Pré-configuração aplicada na OLT ZTE via SSH!',
+            output: buffer.trim(),
+          });
+        }
+      });
+    });
+  });
+}
+
 export async function deployPreConfigViaSsh(
   params: SshDeployParams
 ): Promise<SshDeployResult> {
@@ -353,7 +473,9 @@ export async function deployPreConfigViaSsh(
         const res =
           params.vendor === 'huawei'
             ? await deployToHuawei(conn, params)
-            : await deployToMikrotik(conn, params);
+            : params.vendor === 'zte'
+              ? await deployToZteSsh(conn, params)
+              : await deployToMikrotik(conn, params);
         finish(undefined, res);
       } catch (err) {
         finish(err as Error);

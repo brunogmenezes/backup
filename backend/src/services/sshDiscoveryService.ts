@@ -328,16 +328,94 @@ export function parseHuaweiDiscoveryOutput(output: string): SshDiscoveryResult |
   };
 }
 
+function parseZteOrGenericInteractiveOutput(output: string): SshDiscoveryResult | null {
+  const clean = stripAnsi(output);
+  const promptMatches = [
+    ...clean.matchAll(/(?:^|\n)([A-Za-z0-9_.-]{2,64})(?:\([^)]*\))?[#>]\s*$/gm),
+  ];
+  const promptHost =
+    promptMatches.length > 0 ? promptMatches[promptMatches.length - 1][1] : '';
+
+  const isZte = /ZTE|ZXAN|TITAN\s+series\s+OLT|ZXA10/i.test(clean);
+  const isCisco = !isZte && /Cisco\s+IOS|Cisco\s+Systems/i.test(clean);
+
+  if (!isZte && !isCisco && !promptHost) return null;
+
+  let brand = isZte ? 'ZTE' : isCisco ? 'Cisco' : 'Outro';
+  let model = '';
+  let firmwareVersion = '';
+  let uptime = '';
+  let identity = promptHost;
+
+  const sysNameMatch = clean.match(/System\s+Name\s*:\s*([^\r\n]+)/i);
+  if (sysNameMatch && sysNameMatch[1].trim()) {
+    identity = sysNameMatch[1].trim();
+  }
+
+  if (isZte) {
+    brand = 'ZTE';
+    const titanSeries = /TITAN\s+series/i.test(clean);
+    const zxanProd = clean.match(/Welcome to\s+ZXAN\s+product\s+([A-Za-z0-9_-]+)/i);
+    const modelCode = clean.match(/\b(C600|C610|C620|C650|C680|C300|C320|ZXA10[- ]?[A-Z0-9]+)\b/i);
+    if (zxanProd) {
+      model = `ZXAN ${zxanProd[1].toUpperCase()}`;
+    } else if (modelCode) {
+      model = `${titanSeries ? 'TITAN' : 'ZXAN'} ${modelCode[1].toUpperCase()}`;
+    } else if (titanSeries) {
+      model = 'TITAN OLT';
+    }
+
+    const verMatch =
+      clean.match(/(?:SCXM|SCXN|SCXL|SMXA|SFUH|SFU|MPU|MVR|Main|Software|SFUL)[^\r\n]*?\b(V\d+\.\d+(?:\.\d+)?[A-Za-z0-9_-]*)/i) ||
+      clean.match(/^\s*version\s+(V?[0-9]+\.[0-9]+[^\s\r\n]*)/im) ||
+      clean.match(/\b(V\d+\.\d+\.\d+[A-Za-z0-9_-]*)\b/);
+    if (verMatch && verMatch[1]) {
+      firmwareVersion = verMatch[1].trim().slice(0, 75);
+    }
+  } else if (isCisco) {
+    const ciscoVer = clean.match(/Version\s+([0-9A-Za-z.()_-]+)/i);
+    if (ciscoVer) firmwareVersion = ciscoVer[1].trim();
+  }
+
+  const uptimeMatch = clean.match(/(?:System\s+)?Uptime\s*(?:is|:)\s*([^\r\n]+)/i);
+  if (uptimeMatch) uptime = uptimeMatch[1].trim().slice(0, 80);
+
+  return {
+    connected: true,
+    identity: identity || 'OLT',
+    brand,
+    model,
+    firmwareVersion,
+    routerOsVersion: 'v7',
+    architecture: '',
+    serialNumber: '',
+    uptime,
+    snmpCommunity: '',
+    winboxPort: null,
+    rawSummary: [brand, model, firmwareVersion].filter(Boolean).join(' • ') || 'Acesso SSH validado',
+  };
+}
+
 function discoverViaInteractiveShell(
   conn: Client,
-  timeoutMs = 10000
+  timeoutMs = 11000
 ): Promise<SshDiscoveryResult> {
   return new Promise((resolve, reject) => {
     let buffer = '';
     let answeredPasswordPrompt = false;
-    let sentDisplayVersion = false;
+    let sentVendorCmds: 'none' | 'huawei' | 'cli' = 'none';
     let finished = false;
     let settleTimer: NodeJS.Timeout | null = null;
+
+    const parseAny = (): SshDiscoveryResult | null => {
+      if (/ZTE|ZXAN|TITAN\s+series\s+OLT|ZXA10/i.test(buffer)) {
+        return parseZteOrGenericInteractiveOutput(buffer);
+      }
+      return (
+        parseHuaweiDiscoveryOutput(buffer) ||
+        parseZteOrGenericInteractiveOutput(buffer)
+      );
+    };
 
     const finish = (err?: Error, result?: SshDiscoveryResult) => {
       if (finished) return;
@@ -349,9 +427,9 @@ function discoverViaInteractiveShell(
     };
 
     const globalTimer = setTimeout(() => {
-      const huawei = parseHuaweiDiscoveryOutput(buffer);
-      if (huawei) {
-        finish(undefined, huawei);
+      const parsed = parseAny();
+      if (parsed) {
+        finish(undefined, parsed);
         return;
       }
       finish(
@@ -367,14 +445,14 @@ function discoverViaInteractiveShell(
 
       const closeAndResolve = () => {
         try {
-          stream.write('quit\n');
+          stream.write(sentVendorCmds === 'huawei' ? 'quit\n' : 'exit\n');
           stream.end();
         } catch {
           // ignore
         }
-        const huawei = parseHuaweiDiscoveryOutput(buffer);
-        if (huawei) {
-          finish(undefined, huawei);
+        const parsed = parseAny();
+        if (parsed) {
+          finish(undefined, parsed);
           return;
         }
         finish(undefined, {
@@ -395,6 +473,7 @@ function discoverViaInteractiveShell(
 
       stream.on('data', (chunk: Buffer) => {
         buffer += stripAnsi(chunk.toString('utf8'));
+        const tail = buffer.slice(-200);
 
         // Huawei VRP initial password change prompt: "Change now? [Y/N]:"
         if (!answeredPasswordPrompt && /Change now\?\s*\[Y\/N\]\s*:?/i.test(buffer)) {
@@ -404,15 +483,16 @@ function discoverViaInteractiveShell(
         }
 
         // Handle paging prompt if present
-        if (/----\s*More\s*----/i.test(buffer.slice(-40))) {
-          stream.write(' ');
+        if (/(----\s*More\s*----|--More--)/i.test(buffer.slice(-40))) {
+          stream.write('q');
           return;
         }
 
-        const hasHuaweiPrompt = /<[A-Za-z0-9_.-]{2,64}>\s*$/m.test(buffer.slice(-160));
+        const hasHuaweiPrompt = /<[A-Za-z0-9_.-]{2,64}>\s*$/m.test(tail);
+        const hasCliPrompt = /(?:^|\n)[A-Za-z0-9_.-]{2,64}(?:\([^)]*\))?[#>]\s*$/.test(tail);
 
-        if (hasHuaweiPrompt && !sentDisplayVersion) {
-          sentDisplayVersion = true;
+        if (hasHuaweiPrompt && sentVendorCmds === 'none') {
+          sentVendorCmds = 'huawei';
           stream.write('screen-length 0 temporary\n');
           setTimeout(() => {
             try {
@@ -424,7 +504,28 @@ function discoverViaInteractiveShell(
           return;
         }
 
-        if (sentDisplayVersion && /Version\s+[0-9.]+/i.test(buffer) && hasHuaweiPrompt) {
+        if (hasCliPrompt && sentVendorCmds === 'none') {
+          sentVendorCmds = 'cli';
+          stream.write('terminal length 0\n');
+          setTimeout(() => {
+            try {
+              stream.write('show version-running\n');
+            } catch {
+              // ignore
+            }
+          }, 300);
+          setTimeout(() => {
+            try {
+              stream.write('show system-group\n');
+            } catch {
+              // ignore
+            }
+          }, 1100);
+          settleTimer = setTimeout(closeAndResolve, 2600);
+          return;
+        }
+
+        if (sentVendorCmds === 'huawei' && /Version\s+[0-9.]+/i.test(buffer) && hasHuaweiPrompt) {
           if (settleTimer) clearTimeout(settleTimer);
           settleTimer = setTimeout(closeAndResolve, 250);
         }
@@ -432,8 +533,8 @@ function discoverViaInteractiveShell(
 
       stream.on('close', () => {
         if (!finished) {
-          const huawei = parseHuaweiDiscoveryOutput(buffer);
-          if (huawei) finish(undefined, huawei);
+          const parsed = parseAny();
+          if (parsed) finish(undefined, parsed);
         }
       });
     });
@@ -487,9 +588,10 @@ function connectAndDiscover(
       gotReady = true;
       try {
         const isMikrotikBanner = /ROSSSH|MikroTik/i.test(remoteIdent);
-        const isInteractiveVendorBanner = /HUAWEI|VRP|Cisco|Comware|H3C|Juniper|Datacom/i.test(
-          remoteIdent
-        );
+        const isInteractiveVendorBanner =
+          /HUAWEI|VRP|Cisco|Comware|H3C|Juniper|Datacom|ZTE|ZXAN|TITAN/i.test(
+            remoteIdent
+          );
 
         // If Huawei/Cisco/VRP banner detected (or explicitly retrying in shell mode), open shell DIRECTLY without sending exec!
         if (forceInteractiveShell || (!isMikrotikBanner && isInteractiveVendorBanner)) {

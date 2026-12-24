@@ -873,7 +873,8 @@ devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) =
           port: accessPort,
           username: String(device.username),
           password,
-          vendor: vendor === 'huawei' ? 'huawei' : 'mikrotik',
+          enablePassword,
+          vendor,
           script,
         });
 

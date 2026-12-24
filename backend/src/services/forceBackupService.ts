@@ -556,6 +556,159 @@ function runZteForceBackupTelnet(params: {
   });
 }
 
+function runZteForceBackupSsh(params: {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  enablePassword: string;
+  ftpHost: string;
+  ftpUser: string;
+  ftpPassword: string;
+  ftpSubdir: string;
+  destFileName: string;
+}): Promise<{ success: boolean; message: string; output: string }> {
+  return new Promise((resolve, reject) => {
+    const conn = new Client();
+    let settled = false;
+
+    const finish = (err?: Error, res?: { success: boolean; message: string; output: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        conn.end();
+      } catch {
+        // ignore
+      }
+      if (err) reject(err);
+      else if (res) resolve(res);
+    };
+
+    const timer = setTimeout(() => {
+      finish(new Error(`Tempo esgotado ao forçar backup na OLT ZTE via SSH (${params.host}:${params.port}).`));
+    }, 45000);
+
+    conn.on('keyboard-interactive', (_n, _i, _l, prompts, done) => {
+      done(prompts.map(() => params.password));
+    });
+
+    conn.on('ready', () => {
+      conn.shell({ term: 'vt100', cols: 160, rows: 40 }, (err, stream) => {
+        if (err) {
+          finish(new Error(`Falha ao abrir shell SSH ZTE: ${err.message}`));
+          return;
+        }
+
+        let buffer = '';
+        let started = false;
+        let sentEnable = false;
+
+        const hasPrivPrompt = (text: string) =>
+          /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(text.slice(-180));
+        const hasExecPrompt = (text: string) =>
+          /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(text.slice(-180));
+
+        const executeBackup = async () => {
+          const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+          const waitPrompt = async (fromIdx: number, maxMs: number) => {
+            const steps = Math.ceil(maxMs / 500);
+            for (let i = 0; i < steps; i++) {
+              await sleep(500);
+              const delta = buffer.slice(fromIdx);
+              if (i >= 1 && hasPrivPrompt(delta)) return delta;
+            }
+            return buffer.slice(fromIdx);
+          };
+
+          stream.write('terminal length 0\n');
+          await sleep(300);
+
+          const writeStart = buffer.length;
+          stream.write('write\n');
+          await waitPrompt(writeStart, 8000);
+
+          const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
+          const up1Start = buffer.length;
+          stream.write(`${cmd1}\n`);
+          let upOut = await waitPrompt(up1Start, 14000);
+
+          if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
+            const cmd2 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
+            const up2Start = buffer.length;
+            stream.write(`${cmd2}\n`);
+            upOut = await waitPrompt(up2Start, 14000);
+          }
+
+          if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
+            const up3Start = buffer.length;
+            stream.write('configure terminal\n');
+            await sleep(350);
+            stream.write(
+              `file-server manual-backup cfg server-index 1 ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}\n`
+            );
+            await sleep(500);
+            stream.write('end\n');
+            await sleep(350);
+            stream.write('manual-backup cfg\n');
+            upOut = await waitPrompt(up3Start, 14000);
+          }
+
+          try {
+            stream.write('exit\n');
+            stream.end();
+          } catch {
+            // ignore
+          }
+
+          const failed = /(%Error|fail|failed|error|cannot|unable|timeout)/i.test(upOut);
+          finish(undefined, {
+            success: !failed,
+            message: failed
+              ? `A OLT ZTE reportou erro ao enviar o backup para ${params.ftpHost}. Veja a saída do terminal.`
+              : `Comando de backup enviado na OLT ZTE via SSH apontando para ${params.ftpHost}.`,
+            output: buffer.trim(),
+          });
+        };
+
+        stream.on('data', (chunk: Buffer) => {
+          buffer += stripAnsi(chunk.toString('utf8'));
+          const tail = buffer.slice(-200);
+
+          if (sentEnable && !started && /Password\s*:\s*$/i.test(tail)) {
+            stream.write(`${params.enablePassword || params.password}\n`);
+            return;
+          }
+
+          if (!started && hasPrivPrompt(tail)) {
+            started = true;
+            executeBackup().catch((e) => finish(e as Error));
+            return;
+          }
+
+          if (!started && !sentEnable && hasExecPrompt(tail)) {
+            sentEnable = true;
+            stream.write('enable\n');
+          }
+        });
+      });
+    });
+
+    conn.on('error', (err: Error & { code?: string; level?: string }) => {
+      finish(formatSshError(err, params.host, params.port));
+    });
+
+    conn.connect(
+      buildSshConfig({
+        host: params.host,
+        port: params.port,
+        username: params.username,
+        password: params.password,
+      })
+    );
+  });
+}
+
 export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupResult | null> {
   const device = await db('devices').where({ id: deviceId }).first();
   if (!device) return null;
@@ -639,7 +792,7 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
 
   const executeOnHost = (targetHost: string) => {
     if (vendor === 'zte') {
-      return runZteForceBackupTelnet({
+      const zteArgs = {
         host: targetHost,
         port,
         username: String(device.username),
@@ -650,7 +803,10 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
         ftpPassword,
         ftpSubdir: zteSubdir,
         destFileName,
-      });
+      };
+      return protocol === 'telnet'
+        ? runZteForceBackupTelnet(zteArgs)
+        : runZteForceBackupSsh(zteArgs);
     }
     if (vendor === 'huawei') {
       return runHuaweiForceBackup({
