@@ -23,6 +23,7 @@ import { runBackupRetentionCleanup } from './services/backupRetentionService';
 import { syncMikrotikChangelogs } from './services/mikrotikAdvisoryService';
 import { attachWebTerminalServer } from './services/webTerminalService';
 import { runScheduledVsolBackups } from './services/forceBackupService';
+import { importDiscoveredUsesToIpam } from './services/ipamService';
 
 async function bootstrap() {
   await runMigrations();
@@ -135,6 +136,19 @@ async function bootstrap() {
       console.error('[MikrotikAdvisor]', err)
     );
   }, 6 * 60 * 60 * 1000);
+
+  // Auto-document existing GRE tunnels & routes into IPAM (creating at least /24 prefixes automatically)
+  setTimeout(() => {
+    importDiscoveredUsesToIpam()
+      .then((res) => {
+        if (res.createdPrefixes > 0 || res.imported > 0) {
+          console.log(
+            `[IPAM AutoSync] ${res.createdPrefixes} rede(s) /24+ criada(s), ${res.imported} túnel(is)/rota(s) documentado(s).`
+          );
+        }
+      })
+      .catch((err) => console.error('[IPAM AutoSync]', err));
+  }, 8000);
 
   // Periodic automatic Pull Backup for VSOL OLTs (checks every 12h; runs if last backup > 20h old)
   setTimeout(() => {

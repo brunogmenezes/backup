@@ -260,13 +260,15 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
     updated_at: db.fn.now(),
   });
 
-  if (data.hasGreVpn && greVpsTunnelIp) {
+  if (data.hasGreVpn && (greVpsTunnelIp || greRoutes)) {
     await syncGreAllocationInIpam({
       tunnelCidr: greVpsTunnelIp,
+      routes: greRoutes,
       label: greInterfaceName
         ? `GRE ${greInterfaceName} — ${data.name.trim()}`
         : `GRE ${data.name.trim()}`,
       companyId: data.companyId,
+      companyName: company.name,
       deviceId: insertedId,
       greInterface: greInterfaceName || null,
       notes: greRemoteIp ? `Peer remoto: ${greRemoteIp}` : '',
@@ -400,13 +402,15 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
 
   await db('devices').where({ id }).update(updatePayload);
 
-  if (data.hasGreVpn && greVpsTunnelIp) {
+  if (data.hasGreVpn && (greVpsTunnelIp || greRoutes)) {
     await syncGreAllocationInIpam({
       tunnelCidr: greVpsTunnelIp,
+      routes: greRoutes,
       label: greInterfaceName
         ? `GRE ${greInterfaceName} — ${data.name.trim()}`
         : `GRE ${data.name.trim()}`,
       companyId: existing.company_id,
+      companyName: company?.name || null,
       deviceId: id,
       greInterface: greInterfaceName || null,
       notes: greRemoteIp ? `Peer remoto: ${greRemoteIp}` : '',
@@ -996,6 +1000,21 @@ devicesRouter.post('/:id/gre/provision-vps', async (req: Request, res: Response)
           gre_interface_name: prov.interfaceName,
           updated_at: db.fn.now(),
         });
+
+      const effTunnelIp = String(body.greVpsTunnelIp ?? device.gre_vps_tunnel_ip ?? '').trim();
+      const effRoutes = String(body.greRoutes ?? device.gre_routes ?? '').trim();
+      if (effTunnelIp || effRoutes) {
+        await syncGreAllocationInIpam({
+          tunnelCidr: effTunnelIp,
+          routes: effRoutes,
+          label: `GRE ${prov.interfaceName} — ${device.name}`,
+          companyId: Number(device.company_id),
+          companyName: company?.name || null,
+          deviceId: id,
+          greInterface: prov.interfaceName,
+          notes: device.gre_remote_ip ? `Peer remoto: ${device.gre_remote_ip}` : '',
+        });
+      }
     }
 
     res.json(prov);

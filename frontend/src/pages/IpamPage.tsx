@@ -362,15 +362,22 @@ export const IpamPage: React.FC = () => {
     setSyncingVps(true);
     setFeedback('');
     try {
-      const res = await apiFetch<{ imported: number; skipped: number }>(
-        '/ipam/sync-discovered',
-        { method: 'POST' }
-      );
-      setFeedback(
-        res.imported > 0
-          ? `Sincronização concluída: ${res.imported} túnel(is) GRE importado(s) para documentação permanente no IPAM.`
-          : 'Todos os túneis GRE dentro das redes cadastradas já estão documentados no IPAM.'
-      );
+      const res = await apiFetch<{
+        createdPrefixes?: number;
+        imported: number;
+        skipped: number;
+      }>('/ipam/sync-discovered', { method: 'POST' });
+      const created = res.createdPrefixes ?? 0;
+      if (created > 0 || res.imported > 0) {
+        const parts: string[] = [];
+        if (created > 0) parts.push(`${created} rede(s) (/24+) criada(s) automaticamente`);
+        if (res.imported > 0) parts.push(`${res.imported} túnel(is)/rota(s) documentado(s)`);
+        setFeedback(`Sincronização concluída: ${parts.join(' e ')}.`);
+      } else {
+        setFeedback(
+          'Todos os túneis GRE e rotas dos equipamentos/VPS já estão documentados no IPAM.'
+        );
+      }
       await loadPrefixes();
       if (selectedPrefixId) {
         await loadDetail(selectedPrefixId, gridMaskOverride);
@@ -446,12 +453,12 @@ export const IpamPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={handleSyncDiscovered}
-            disabled={syncingVps || prefixes.length === 0}
-            title="Importa os túneis GRE já existentes na VPS e nos dispositivos para a tabela de alocações"
+            disabled={syncingVps}
+            title="Sincroniza túneis GRE e rotas dos equipamentos/VPS no IPAM, criando automaticamente no mínimo o /24 de cada rede"
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
           >
             <Download className={`h-3.5 w-3.5 ${syncingVps ? 'animate-pulse' : ''}`} />
-            {syncingVps ? 'Importando...' : 'Importar Túneis GRE'}
+            {syncingVps ? 'Sincronizando...' : 'Sincronizar Túneis e Rotas'}
           </button>
 
           <button

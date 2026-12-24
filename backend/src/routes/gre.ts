@@ -57,12 +57,14 @@ greRouter.post('/tunnels', async (req: Request, res: Response) => {
       companyName: body.companyName || 'Manual',
       deviceName: body.deviceName || '',
     });
-    if (body.vpsTunnelIp) {
+    if (body.vpsTunnelIp || body.routes) {
       await syncGreAllocationInIpam({
-        tunnelCidr: String(body.vpsTunnelIp),
+        tunnelCidr: String(body.vpsTunnelIp || ''),
+        routes: String(body.routes || ''),
         label: `GRE ${String(body.interfaceName || '').trim().toLowerCase()}${
           body.companyName ? ` — ${String(body.companyName).trim()}` : ''
         }`,
+        companyName: body.companyName ? String(body.companyName).trim() : null,
         greInterface: String(body.interfaceName || '').trim().toLowerCase() || null,
         notes: body.remotePublicIp ? `Peer remoto: ${String(body.remotePublicIp).trim()}` : '',
       });

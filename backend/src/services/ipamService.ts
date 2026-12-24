@@ -1,5 +1,9 @@
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { db } from '../db/connection';
 import { listVpsGreTunnels } from './vpsGreService';
+
+const execFileAsync = promisify(execFile);
 
 export type IpamRole = 'gre' | 'management' | 'loopback' | 'p2p' | 'clients' | 'other';
 export type IpamStatus = 'active' | 'reserved' | 'deprecated';
@@ -221,6 +225,7 @@ function countAlignedBlocksInGap(gapStart: number, gapEnd: number, blockSize: nu
 interface DiscoveredExternalUse {
   parsed: ParsedCidr;
   source: 'device' | 'vps';
+  role: IpamRole;
   label: string;
   companyId: number | null;
   companyName: string | null;
@@ -230,70 +235,374 @@ interface DiscoveredExternalUse {
   notes: string;
 }
 
+/**
+ * Parses a route line like:
+ * - "172.16.101.0/29"
+ * - "172.16.10.2/32 via 172.16.201.1"
+ * - "172.16.70.6" (host route without /32, as shown by `ip route`)
+ */
+export function parseRouteEntry(rawLine: string): { parsed: ParsedCidr; via: string | null } | null {
+  const clean = rawLine.trim();
+  if (!clean || clean === 'default') return null;
+
+  const viaMatch = clean.match(/^([^\s]+)(?:\s+via\s+([^\s]+))?/i);
+  if (!viaMatch) return null;
+
+  const destToken = viaMatch[1].trim();
+  const viaIp = viaMatch[2] ? viaMatch[2].trim() : null;
+
+  // Reject link-local / loopback / multicast / default 0.0.0.0
+  if (/^(0\.|127\.|169\.254\.|224\.|240\.)/.test(destToken)) {
+    return null;
+  }
+
+  try {
+    const parsed = parseCidr(destToken.includes('/') ? destToken : `${destToken}/32`);
+    return { parsed, via: viaIp };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Computes the enclosing parent prefix with a minimum size of /24:
+ * - For /24../32 (e.g. 172.16.70.6/32 or 172.16.101.0/29), returns its /24 (172.16.70.0/24 or 172.16.101.0/24).
+ * - For broader networks (< /24, e.g. 10.50.0.0/22), preserves the broader network CIDR.
+ */
+export function computeMinimumSlash24Parent(parsed: ParsedCidr): ParsedCidr {
+  if (parsed.prefixLen < 24) {
+    return parsed;
+  }
+  const slash24NetInt = (parsed.networkInt & 0xffffff00) >>> 0;
+  return parseCidr(`${intToIp(slash24NetInt)}/24`);
+}
+
+function chooseDefaultMaskForAutoPrefix(role: IpamRole, childPrefixLen: number): number {
+  if (role === 'gre' || role === 'p2p') {
+    return childPrefixLen === 31 ? 31 : 30;
+  }
+  if (childPrefixLen === 32) return 32;
+  if (childPrefixLen === 31) return 31;
+  if (childPrefixLen === 29) return 29;
+  return 30;
+}
+
+/**
+ * Ensures an ipam_prefixes row exists covering `parsed`.
+ * If none exists yet, automatically creates at least the enclosing /24 network
+ * (without colliding with existing prefixes).
+ */
+export async function ensurePrefixForCidr(
+  parsed: ParsedCidr,
+  opts: {
+    role: IpamRole;
+    companyId?: number | null;
+    companyName?: string | null;
+    sourceHint?: string;
+  }
+): Promise<{ prefix: Record<string, unknown>; created: boolean } | null> {
+  // 1. Reuse most specific existing prefix that already encloses this subnet
+  const existingContaining = await db('ipam_prefixes')
+    .where('network_int', '<=', parsed.networkInt)
+    .andWhere('broadcast_int', '>=', parsed.broadcastInt)
+    .orderBy('prefix_len', 'desc')
+    .first();
+
+  if (existingContaining) {
+    return { prefix: existingContaining, created: false };
+  }
+
+  // 2. Build minimum /24 parent prefix
+  const candidate = computeMinimumSlash24Parent(parsed);
+  const allPrefixes = await db('ipam_prefixes').select('id', 'network_int', 'broadcast_int');
+
+  const overlapsCandidate = allPrefixes.some((p) =>
+    rangesOverlap(
+      candidate.networkInt,
+      candidate.broadcastInt,
+      Number(p.network_int),
+      Number(p.broadcast_int)
+    )
+  );
+
+  let toCreate: ParsedCidr | null = null;
+  if (!overlapsCandidate) {
+    toCreate = candidate;
+  } else {
+    // Fallback: if /24 collides with a smaller manual prefix, check if child CIDR itself is free
+    const overlapsChild = allPrefixes.some((p) =>
+      rangesOverlap(
+        parsed.networkInt,
+        parsed.broadcastInt,
+        Number(p.network_int),
+        Number(p.broadcast_int)
+      )
+    );
+    if (!overlapsChild) {
+      toCreate = parsed;
+    }
+  }
+
+  if (!toCreate) return null;
+
+  const defaultMask = Math.max(
+    toCreate.prefixLen,
+    chooseDefaultMaskForAutoPrefix(opts.role, parsed.prefixLen)
+  );
+
+  const prefixTitle =
+    opts.role === 'gre'
+      ? `Túneis GRE ${toCreate.cidr}${opts.companyName ? ` — ${opts.companyName}` : ''}`
+      : `Rede ${toCreate.cidr}${opts.companyName ? ` — ${opts.companyName}` : ' (Rota GRE)'}`;
+
+  const [insertedId] = await db('ipam_prefixes').insert({
+    cidr: toCreate.cidr,
+    network_int: toCreate.networkInt,
+    broadcast_int: toCreate.broadcastInt,
+    prefix_len: toCreate.prefixLen,
+    name: prefixTitle.slice(0, 120),
+    role: opts.role,
+    default_subnet_mask: defaultMask,
+    company_id: opts.companyId ?? null,
+    vlan: null,
+    description: opts.sourceHint
+      ? `Criado automaticamente pelo IPAM (${opts.sourceHint})`
+      : 'Criado automaticamente a partir de rota/túnel GRE',
+    created_at: db.fn.now(),
+    updated_at: db.fn.now(),
+  });
+
+  const createdRow = await db('ipam_prefixes').where({ id: insertedId }).first();
+  return createdRow ? { prefix: createdRow, created: true } : null;
+}
+
+/**
+ * Inspects live Linux routing table (`ip -4 route show`) for static routes pointing to GRE interfaces
+ * (e.g. `172.16.70.6 dev virtualnet03 scope link`, `172.16.101.0/29 dev bjnet01 scope link`).
+ */
+async function getKernelGreRoutes(greIfaces: Set<string>): Promise<Map<string, string[]>> {
+  const byIface = new Map<string, string[]>();
+  if (greIfaces.size === 0) return byIface;
+
+  try {
+    const { stdout } = await execFileAsync('ip', ['-4', 'route', 'show'], {
+      env: { ...process.env, PATH: '/usr/local/sbin:/usr/sbin:/sbin:/usr/bin:/bin' },
+      timeout: 3000,
+    });
+    for (const rawLine of stdout.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('default ') || /\bproto\s+kernel\b/i.test(line)) {
+        continue;
+      }
+      const devMatch = line.match(/\bdev\s+([^\s]+)/);
+      if (!devMatch) continue;
+      const iface = devMatch[1].trim().toLowerCase();
+      if (!greIfaces.has(iface)) continue;
+
+      const destToken = line.split(/\s+/)[0];
+      const viaMatch = line.match(/\bvia\s+([^\s]+)/);
+      const routeStr = viaMatch ? `${destToken} via ${viaMatch[1]}` : destToken;
+      const arr = byIface.get(iface) || [];
+      arr.push(routeStr);
+      byIface.set(iface, arr);
+    }
+  } catch {
+    // non-Linux dev machine or `ip` unavailable
+  }
+
+  return byIface;
+}
+
 async function gatherExternalUses(): Promise<DiscoveredExternalUse[]> {
   const uses: DiscoveredExternalUse[] = [];
+  const seenKeys = new Set<string>();
 
-  // 1. Devices with GRE tunnels in database
-  const deviceRows = await db('devices')
+  const pushUnique = (item: DiscoveredExternalUse) => {
+    const key = `${item.parsed.networkInt}-${item.parsed.broadcastInt}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    uses.push(item);
+  };
+
+  // Load all devices with companies so we can enrich routes pointing to registered device IPs
+  const allDevices = await db('devices')
     .leftJoin('companies', 'devices.company_id', 'companies.id')
-    .where('devices.has_gre_vpn', true)
     .select(
       'devices.id',
       'devices.name',
+      'devices.ip_address',
       'devices.company_id',
+      'devices.has_gre_vpn',
       'devices.gre_vps_tunnel_ip',
       'devices.gre_tunnel_ip',
       'devices.gre_interface_name',
       'devices.gre_remote_ip',
+      'devices.gre_routes',
       'companies.name as company_name'
     );
 
-  const seenDeviceIfaces = new Set<string>();
-  for (const row of deviceRows) {
-    const rawCidr = String(row.gre_vps_tunnel_ip || row.gre_tunnel_ip || '').trim();
-    if (!rawCidr || !rawCidr.includes('/')) continue;
-    try {
-      const parsed = parseCidr(rawCidr);
-      const iface = row.gre_interface_name ? String(row.gre_interface_name).trim().toLowerCase() : null;
-      if (iface) seenDeviceIfaces.add(iface);
-      uses.push({
-        parsed,
-        source: 'device',
-        label: iface ? `GRE ${iface} — ${row.name}` : `GRE ${row.name}`,
-        companyId: row.company_id ? Number(row.company_id) : null,
-        companyName: row.company_name ? String(row.company_name) : null,
-        deviceId: Number(row.id),
-        deviceName: String(row.name),
-        greInterface: iface,
-        notes: row.gre_remote_ip ? `Peer remoto: ${row.gre_remote_ip}` : '',
-      });
-    } catch {
-      // skip malformed legacy CIDR
+  const deviceByIp = new Map<
+    string,
+    { id: number; name: string; companyId: number | null; companyName: string | null }
+  >();
+  const deviceByIface = new Map<
+    string,
+    { id: number; name: string; companyId: number | null; companyName: string | null }
+  >();
+  const knownGreIfaces = new Set<string>();
+
+  for (const row of allDevices) {
+    const info = {
+      id: Number(row.id),
+      name: String(row.name),
+      companyId: row.company_id ? Number(row.company_id) : null,
+      companyName: row.company_name ? String(row.company_name) : null,
+    };
+    const ip = String(row.ip_address || '').trim();
+    if (ip) deviceByIp.set(ip, info);
+    if (row.gre_interface_name) {
+      const iface = String(row.gre_interface_name).trim().toLowerCase();
+      if (iface) {
+        knownGreIfaces.add(iface);
+        deviceByIface.set(iface, info);
+      }
     }
   }
 
-  // 2. Live VPS GRE tunnels from /etc/network/interfaces & interfaces.d/
+  // 1. Devices with GRE tunnels + their configured routes in database
+  for (const row of allDevices) {
+    if (!row.has_gre_vpn) continue;
+    const iface = row.gre_interface_name
+      ? String(row.gre_interface_name).trim().toLowerCase()
+      : null;
+    const companyId = row.company_id ? Number(row.company_id) : null;
+    const companyName = row.company_name ? String(row.company_name) : null;
+
+    const rawCidr = String(row.gre_vps_tunnel_ip || row.gre_tunnel_ip || '').trim();
+    if (rawCidr && rawCidr.includes('/')) {
+      try {
+        const parsed = parseCidr(rawCidr);
+        pushUnique({
+          parsed,
+          source: 'device',
+          role: 'gre',
+          label: iface ? `GRE ${iface} — ${row.name}` : `GRE ${row.name}`,
+          companyId,
+          companyName,
+          deviceId: Number(row.id),
+          deviceName: String(row.name),
+          greInterface: iface,
+          notes: row.gre_remote_ip ? `Peer remoto: ${row.gre_remote_ip}` : '',
+        });
+      } catch {
+        // skip malformed legacy CIDR
+      }
+    }
+
+    const rawRoutes = String(row.gre_routes || '').trim();
+    if (rawRoutes) {
+      for (const line of rawRoutes.split(/\r?\n/)) {
+        const entry = parseRouteEntry(line);
+        if (!entry) continue;
+        const targetDev =
+          entry.parsed.prefixLen === 32 ? deviceByIp.get(entry.parsed.networkIp) : undefined;
+        pushUnique({
+          parsed: entry.parsed,
+          source: 'device',
+          role: 'management',
+          label: targetDev
+            ? `Rota ${iface || 'GRE'} → ${targetDev.name}`
+            : `Rota ${iface || 'GRE'} (${row.name})`,
+          companyId: targetDev?.companyId ?? companyId,
+          companyName: targetDev?.companyName ?? companyName,
+          deviceId: targetDev?.id ?? Number(row.id),
+          deviceName: targetDev?.name ?? String(row.name),
+          greInterface: iface,
+          notes: `Rota via túnel GRE ${iface || row.name}${entry.via ? ` (via ${entry.via})` : ''}`,
+        });
+      }
+    }
+  }
+
+  // 2. Live VPS GRE tunnels & routes from /etc/network/interfaces* + live kernel `ip route`
   try {
     const vpsData = await listVpsGreTunnels();
     for (const tun of vpsData.tunnels) {
       const iface = tun.interfaceName.trim().toLowerCase();
-      if (seenDeviceIfaces.has(iface)) continue;
-      if (!tun.address || !tun.address.includes('/')) continue;
-      try {
-        const parsed = parseCidr(tun.address);
-        uses.push({
-          parsed,
-          source: 'vps',
-          label: `VPS GRE ${tun.interfaceName}${tun.remoteIp ? ` (${tun.remoteIp})` : ''}`,
-          companyId: null,
-          companyName: null,
-          deviceId: null,
-          deviceName: null,
+      knownGreIfaces.add(iface);
+      const linkedDev = deviceByIface.get(iface) || null;
+
+      if (tun.address && tun.address.includes('/')) {
+        try {
+          const parsed = parseCidr(tun.address);
+          pushUnique({
+            parsed,
+            source: linkedDev ? 'device' : 'vps',
+            role: 'gre',
+            label: linkedDev
+              ? `GRE ${iface} — ${linkedDev.name}`
+              : `VPS GRE ${tun.interfaceName}${tun.remoteIp ? ` (${tun.remoteIp})` : ''}`,
+            companyId: linkedDev?.companyId ?? null,
+            companyName: linkedDev?.companyName ?? null,
+            deviceId: linkedDev?.id ?? null,
+            deviceName: linkedDev?.name ?? null,
+            greInterface: iface,
+            notes: `Detectado automaticamente em ${tun.sourceFile} (${tun.isUp ? 'UP' : 'DOWN'})`,
+          });
+        } catch {
+          // skip
+        }
+      }
+
+      for (const routeLine of tun.routes || []) {
+        const entry = parseRouteEntry(routeLine);
+        if (!entry) continue;
+        const targetDev =
+          entry.parsed.prefixLen === 32 ? deviceByIp.get(entry.parsed.networkIp) : undefined;
+        pushUnique({
+          parsed: entry.parsed,
+          source: linkedDev || targetDev ? 'device' : 'vps',
+          role: 'management',
+          label: targetDev
+            ? `Rota ${iface} → ${targetDev.name}`
+            : linkedDev
+              ? `Rota ${iface} (${linkedDev.name})`
+              : `Rota VPS GRE ${tun.interfaceName}`,
+          companyId: targetDev?.companyId ?? linkedDev?.companyId ?? null,
+          companyName: targetDev?.companyName ?? linkedDev?.companyName ?? null,
+          deviceId: targetDev?.id ?? linkedDev?.id ?? null,
+          deviceName: targetDev?.name ?? linkedDev?.name ?? null,
           greInterface: iface,
-          notes: `Detectado automaticamente em ${tun.sourceFile} (${tun.isUp ? 'UP' : 'DOWN'})`,
+          notes: `Rota em ${tun.sourceFile} via ${tun.interfaceName}${entry.via ? ` (via ${entry.via})` : ''}`,
         });
-      } catch {
-        // skip
+      }
+    }
+
+    // 3. Active Linux kernel static routes pointing to any known GRE interface
+    const kernelRoutesByIface = await getKernelGreRoutes(knownGreIfaces);
+    for (const [iface, routeLines] of kernelRoutesByIface.entries()) {
+      const linkedDev = deviceByIface.get(iface) || null;
+      for (const routeLine of routeLines) {
+        const entry = parseRouteEntry(routeLine);
+        if (!entry) continue;
+        const targetDev =
+          entry.parsed.prefixLen === 32 ? deviceByIp.get(entry.parsed.networkIp) : undefined;
+        pushUnique({
+          parsed: entry.parsed,
+          source: linkedDev || targetDev ? 'device' : 'vps',
+          role: 'management',
+          label: targetDev
+            ? `Rota ${iface} → ${targetDev.name}`
+            : linkedDev
+              ? `Rota ${iface} (${linkedDev.name})`
+              : `Rota ativa GRE ${iface}`,
+          companyId: targetDev?.companyId ?? linkedDev?.companyId ?? null,
+          companyName: targetDev?.companyName ?? linkedDev?.companyName ?? null,
+          deviceId: targetDev?.id ?? linkedDev?.id ?? null,
+          deviceName: targetDev?.name ?? linkedDev?.name ?? null,
+          greInterface: iface,
+          notes: `Rota ativa no kernel da VPS via ${iface}${entry.via ? ` (via ${entry.via})` : ''}`,
+        });
       }
     }
   } catch {
@@ -740,75 +1049,154 @@ export async function getAvailableGreSuggestions(opts?: {
   return suggestions;
 }
 
-/**
- * Automatically records or updates an IPAM allocation whenever a Device GRE tunnel
- * or standalone VPS GRE tunnel is created/updated, if its subnet belongs to any registered IPAM prefix.
- */
-export async function syncGreAllocationInIpam(params: {
-  tunnelCidr: string;
+async function upsertAutoAllocation(params: {
+  parsed: ParsedCidr;
+  role: IpamRole;
   label: string;
   companyId?: number | null;
+  companyName?: string | null;
+  deviceId?: number | null;
+  greInterface?: string | null;
+  notes?: string;
+  sourceHint?: string;
+}): Promise<{ createdPrefix: boolean; createdAlloc: boolean }> {
+  const ensured = await ensurePrefixForCidr(params.parsed, {
+    role: params.role,
+    companyId: params.companyId ?? null,
+    companyName: params.companyName ?? null,
+    sourceHint: params.sourceHint,
+  });
+  if (!ensured) {
+    return { createdPrefix: false, createdAlloc: false };
+  }
+
+  const prefixId = Number(ensured.prefix.id);
+  const existing = await db('ipam_allocations')
+    .where({
+      prefix_id: prefixId,
+      network_int: params.parsed.networkInt,
+      broadcast_int: params.parsed.broadcastInt,
+    })
+    .first();
+
+  if (existing) {
+    await db('ipam_allocations')
+      .where({ id: existing.id })
+      .update({
+        status: 'active',
+        label: params.label,
+        company_id: params.companyId ?? existing.company_id ?? null,
+        device_id: params.deviceId ?? existing.device_id ?? null,
+        gre_interface: params.greInterface || existing.gre_interface || null,
+        notes: params.notes || existing.notes || null,
+        updated_at: db.fn.now(),
+      });
+    return { createdPrefix: ensured.created, createdAlloc: false };
+  }
+
+  await db('ipam_allocations').insert({
+    prefix_id: prefixId,
+    cidr: params.parsed.cidr,
+    network_int: params.parsed.networkInt,
+    broadcast_int: params.parsed.broadcastInt,
+    prefix_len: params.parsed.prefixLen,
+    status: 'active',
+    label: params.label,
+    company_id: params.companyId ?? null,
+    device_id: params.deviceId ?? null,
+    gre_interface: params.greInterface || null,
+    notes: params.notes || null,
+    created_at: db.fn.now(),
+    updated_at: db.fn.now(),
+  });
+  return { createdPrefix: ensured.created, createdAlloc: true };
+}
+
+/**
+ * Automatically records or updates IPAM prefixes (at least /24) and allocations whenever
+ * a Device GRE tunnel (and its routes) or standalone VPS GRE tunnel is created/updated.
+ */
+export async function syncGreAllocationInIpam(params: {
+  tunnelCidr?: string;
+  routes?: string;
+  label: string;
+  companyId?: number | null;
+  companyName?: string | null;
   deviceId?: number | null;
   greInterface?: string | null;
   notes?: string;
 }): Promise<void> {
   try {
-    // Remove previous auto-linked allocation for this device if it changed
+    // Remove previous auto-linked allocations for this device so removed routes don't stay stale
     if (params.deviceId) {
       await db('ipam_allocations').where({ device_id: params.deviceId }).delete();
     }
 
-    const raw = params.tunnelCidr.trim();
-    if (!raw || !raw.includes('/')) return;
+    let resolvedCompanyName = params.companyName || null;
+    if (!resolvedCompanyName && params.companyId) {
+      const comp = await db('companies')
+        .where({ id: params.companyId })
+        .select('name')
+        .first();
+      if (comp?.name) resolvedCompanyName = String(comp.name);
+    }
 
-    const parsed = parseCidr(raw);
+    const iface = params.greInterface ? params.greInterface.trim().toLowerCase() : null;
 
-    // Find the most specific registered prefix containing this subnet
-    const matchingPrefix = await db('ipam_prefixes')
-      .where('network_int', '<=', parsed.networkInt)
-      .andWhere('broadcast_int', '>=', parsed.broadcastInt)
-      .orderBy('prefix_len', 'desc')
-      .first();
-
-    if (!matchingPrefix) return;
-
-    // Check if exact CIDR allocation already exists in this prefix
-    const existing = await db('ipam_allocations')
-      .where({
-        prefix_id: matchingPrefix.id,
-        network_int: parsed.networkInt,
-        broadcast_int: parsed.broadcastInt,
-      })
-      .first();
-
-    if (existing) {
-      await db('ipam_allocations')
-        .where({ id: existing.id })
-        .update({
-          status: 'active',
-          label: params.label,
-          company_id: params.companyId ?? existing.company_id ?? null,
-          device_id: params.deviceId ?? existing.device_id ?? null,
-          gre_interface: params.greInterface || existing.gre_interface || null,
-          notes: params.notes || existing.notes || null,
-          updated_at: db.fn.now(),
-        });
-    } else {
-      await db('ipam_allocations').insert({
-        prefix_id: matchingPrefix.id,
-        cidr: parsed.cidr,
-        network_int: parsed.networkInt,
-        broadcast_int: parsed.broadcastInt,
-        prefix_len: parsed.prefixLen,
-        status: 'active',
+    // 1. Document GRE tunnel subnet (auto-creates at least /24 if missing)
+    const rawTunnel = (params.tunnelCidr || '').trim();
+    if (rawTunnel && rawTunnel.includes('/')) {
+      const parsedTunnel = parseCidr(rawTunnel);
+      await upsertAutoAllocation({
+        parsed: parsedTunnel,
+        role: 'gre',
         label: params.label,
-        company_id: params.companyId ?? null,
-        device_id: params.deviceId ?? null,
-        gre_interface: params.greInterface || null,
-        notes: params.notes || null,
-        created_at: db.fn.now(),
-        updated_at: db.fn.now(),
+        companyId: params.companyId ?? null,
+        companyName: resolvedCompanyName,
+        deviceId: params.deviceId ?? null,
+        greInterface: iface,
+        notes: params.notes || '',
+        sourceHint: iface ? `túnel GRE ${iface}` : params.label,
       });
+    }
+
+    // 2. Document every route attached to this GRE tunnel (auto-creates at least /24 per network)
+    const rawRoutes = (params.routes || '').trim();
+    if (rawRoutes) {
+      const companyDevices = params.companyId
+        ? await db('devices')
+            .where({ company_id: params.companyId })
+            .select('id', 'name', 'ip_address')
+        : [];
+      const devByIp = new Map<string, { id: number; name: string }>();
+      for (const d of companyDevices) {
+        if (d.ip_address) {
+          devByIp.set(String(d.ip_address).trim(), {
+            id: Number(d.id),
+            name: String(d.name),
+          });
+        }
+      }
+
+      for (const line of rawRoutes.split(/\r?\n/)) {
+        const entry = parseRouteEntry(line);
+        if (!entry) continue;
+        const matchedDev =
+          entry.parsed.prefixLen === 32 ? devByIp.get(entry.parsed.networkIp) : undefined;
+        await upsertAutoAllocation({
+          parsed: entry.parsed,
+          role: 'management',
+          label: matchedDev
+            ? `Rota ${iface || 'GRE'} → ${matchedDev.name}`
+            : `Rota ${iface || 'GRE'} (${params.label})`,
+          companyId: params.companyId ?? null,
+          companyName: resolvedCompanyName,
+          deviceId: params.deviceId ?? null,
+          greInterface: iface,
+          notes: `Rota via túnel GRE ${iface || params.label}${entry.via ? ` (via ${entry.via})` : ''}`,
+          sourceHint: `rota GRE ${entry.parsed.cidr}${iface ? ` via ${iface}` : ''}`,
+        });
+      }
     }
   } catch (err) {
     console.error('[IPAM Sync]', err);
@@ -834,61 +1222,71 @@ export async function releaseGreAllocationByDevice(deviceId: number): Promise<vo
 }
 
 /**
- * Persists all currently discovered VPS/Device GRE tunnels that fall inside
- * registered IPAM prefixes into ipam_allocations so their documentation can be edited.
+ * Discovers all GRE tunnels & GRE routes (from devices, /etc/network/interfaces* and live kernel routes),
+ * auto-creates at least the enclosing /24 prefix whenever missing, and documents every allocation in IPAM.
  */
 export async function importDiscoveredUsesToIpam(): Promise<{
+  createdPrefixes: number;
   imported: number;
   skipped: number;
 }> {
-  const prefixes = await db('ipam_prefixes').orderBy('prefix_len', 'desc');
-  if (prefixes.length === 0) return { imported: 0, skipped: 0 };
-
   const externalUses = await gatherExternalUses();
+  let createdPrefixes = 0;
   let imported = 0;
   let skipped = 0;
 
   for (const ext of externalUses) {
-    const prefix = prefixes.find(
-      (p) =>
-        Number(p.network_int) <= ext.parsed.networkInt &&
-        Number(p.broadcast_int) >= ext.parsed.broadcastInt
-    );
-    if (!prefix) {
-      skipped++;
-      continue;
-    }
+    try {
+      const ensured = await ensurePrefixForCidr(ext.parsed, {
+        role: ext.role,
+        companyId: ext.companyId,
+        companyName: ext.companyName,
+        sourceHint: ext.greInterface
+          ? `${ext.role === 'gre' ? 'túnel' : 'rota'} GRE ${ext.greInterface}`
+          : ext.label,
+      });
+      if (!ensured) {
+        skipped++;
+        continue;
+      }
+      if (ensured.created) {
+        createdPrefixes++;
+      }
 
-    const exists = await db('ipam_allocations')
-      .where({
-        prefix_id: prefix.id,
+      const prefixId = Number(ensured.prefix.id);
+      const exists = await db('ipam_allocations')
+        .where({
+          prefix_id: prefixId,
+          network_int: ext.parsed.networkInt,
+          broadcast_int: ext.parsed.broadcastInt,
+        })
+        .first();
+
+      if (exists) {
+        skipped++;
+        continue;
+      }
+
+      await db('ipam_allocations').insert({
+        prefix_id: prefixId,
+        cidr: ext.parsed.cidr,
         network_int: ext.parsed.networkInt,
         broadcast_int: ext.parsed.broadcastInt,
-      })
-      .first();
-
-    if (exists) {
+        prefix_len: ext.parsed.prefixLen,
+        status: 'active',
+        label: ext.label,
+        company_id: ext.companyId,
+        device_id: ext.deviceId,
+        gre_interface: ext.greInterface,
+        notes: ext.notes,
+        created_at: db.fn.now(),
+        updated_at: db.fn.now(),
+      });
+      imported++;
+    } catch {
       skipped++;
-      continue;
     }
-
-    await db('ipam_allocations').insert({
-      prefix_id: prefix.id,
-      cidr: ext.parsed.cidr,
-      network_int: ext.parsed.networkInt,
-      broadcast_int: ext.parsed.broadcastInt,
-      prefix_len: ext.parsed.prefixLen,
-      status: 'active',
-      label: ext.label,
-      company_id: ext.companyId,
-      device_id: ext.deviceId,
-      gre_interface: ext.greInterface,
-      notes: ext.notes,
-      created_at: db.fn.now(),
-      updated_at: db.fn.now(),
-    });
-    imported++;
   }
 
-  return { imported, skipped };
+  return { createdPrefixes, imported, skipped };
 }
