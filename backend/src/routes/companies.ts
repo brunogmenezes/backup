@@ -38,6 +38,7 @@ const companySchema = z.object({
   contactEmail: z.string().optional().default(''),
   contactPhone: z.string().optional().default(''),
   notes: z.string().optional().default(''),
+  alertWhatsappId: z.string().max(120).optional().default(''),
   createFtpUser: z.boolean().optional().default(true),
   ftpUsername: z
     .string()
@@ -60,6 +61,7 @@ function serializeCompany(row: Record<string, unknown>, deviceCount?: number) {
     ftpPassword: decryptSecret(row.ftp_password_enc as string | null),
     ftpDirectory: String(row.ftp_directory || ''),
     ftpSynced: Boolean(row.ftp_synced),
+    alertWhatsappId: String(row.alert_whatsapp_id || ''),
     notes: String(row.notes || ''),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -222,6 +224,7 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
     ftp_password_enc: ftpPassword ? encryptSecret(ftpPassword) : null,
     ftp_directory: ftpDirectory || null,
     ftp_synced: ftpSynced,
+    alert_whatsapp_id: data.alertWhatsappId.trim() || null,
     notes: data.notes.trim(),
     created_at: db.fn.now(),
     updated_at: db.fn.now(),
@@ -299,6 +302,7 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
     ftp_username: ftpUsername || null,
     ftp_directory: ftpDirectory || null,
     ftp_synced: ftpSynced,
+    alert_whatsapp_id: data.alertWhatsappId.trim() || null,
     notes: data.notes.trim(),
     updated_at: db.fn.now(),
   };

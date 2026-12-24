@@ -11,9 +11,11 @@ import { companiesRouter } from './routes/companies';
 import { devicesRouter } from './routes/devices';
 import { pureFtpRouter } from './routes/pureftp';
 import { greRouter } from './routes/gre';
+import { evolutionRouter } from './routes/evolution';
 import { scanBackups } from './services/backupScannerService';
 import { checkAllHeartbeats } from './services/heartbeatService';
 import { auditAllDevicesViaSsh } from './services/sshAuditService';
+import { runOverdueBackupAlerts } from './services/evolutionService';
 
 async function bootstrap() {
   await runMigrations();
@@ -51,6 +53,7 @@ async function bootstrap() {
   app.use('/api/devices', devicesRouter);
   app.use('/api/pureftp', pureFtpRouter);
   app.use('/api/gre', greRouter);
+  app.use('/api/evolution', evolutionRouter);
 
   // Serve built frontend in production (single container / PM2 VPS deploy)
   const frontendDist = path.resolve(__dirname, '../../frontend/dist');
@@ -97,6 +100,13 @@ async function bootstrap() {
       );
     }, env.sshAudit.intervalMinutes * 60 * 1000);
   }
+
+  // Periodic overdue/missing backup alerts via Evolution API (checks every 6h, 24h cooldown per device)
+  setInterval(() => {
+    runOverdueBackupAlerts(false).catch((err) =>
+      console.error('[BackupAlerts]', err)
+    );
+  }, 6 * 60 * 60 * 1000);
 
   app.listen(env.port, () => {
     console.log(

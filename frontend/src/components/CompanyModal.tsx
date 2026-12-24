@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, RefreshCw, HardDrive } from 'lucide-react';
+import { X, RefreshCw, HardDrive, MessageSquare } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { Company } from '../types';
 
@@ -30,6 +30,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
   const [contactName, setContactName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactPhone, setContactPhone] = useState('');
+  const [alertWhatsappId, setAlertWhatsappId] = useState('');
   const [notes, setNotes] = useState('');
   const [createFtpUser, setCreateFtpUser] = useState(true);
   const [ftpUsername, setFtpUsername] = useState('');
@@ -46,6 +47,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
       setContactName(company.contactName || '');
       setContactEmail(company.contactEmail || '');
       setContactPhone(company.contactPhone || '');
+      setAlertWhatsappId(company.alertWhatsappId || '');
       setNotes(company.notes || '');
       setCreateFtpUser(true);
       setFtpUsername(company.ftpUsername || '');
@@ -56,6 +58,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
       setContactName('');
       setContactEmail('');
       setContactPhone('');
+      setAlertWhatsappId('');
       setNotes('');
       setCreateFtpUser(true);
       setFtpUsername('');
@@ -76,6 +79,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
         contactName,
         contactEmail,
         contactPhone,
+        alertWhatsappId,
         notes,
         createFtpUser,
         ftpUsername,
@@ -188,6 +192,22 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 placeholder="(11) 99999-9999"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                <MessageSquare className="h-3.5 w-3.5" />
+                ID WhatsApp / Grupo Evolution (Alertas da Empresa)
+              </label>
+              <input
+                type="text"
+                value={alertWhatsappId}
+                onChange={(e) => setAlertWhatsappId(e.target.value)}
+                placeholder="Ex: 120363012345678901@g.us (grupo) ou 5596999999999 (número)"
+                className="w-full rounded-lg border border-emerald-500/30 bg-slate-950 px-3.5 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Destino dos alertas automáticos de backup atrasado/sem fazer, queda de comunicação (offline) e mudanças de cenário via SSH.
+              </p>
             </div>
           </div>
 

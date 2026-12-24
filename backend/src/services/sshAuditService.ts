@@ -1,6 +1,7 @@
 import { db } from '../db/connection';
 import { decryptSecret } from '../utils/crypto';
 import { discoverDeviceViaSsh, SshDiscoveryResult } from './sshDiscoveryService';
+import { notifySshScenarioChange } from './evolutionService';
 
 export interface DeviceFieldChange {
   field: string;
@@ -229,6 +230,16 @@ export async function auditDeviceViaSsh(
     });
 
     await pruneOldHistory(deviceId).catch(() => {});
+
+    if (hasChanges) {
+      notifySshScenarioChange({
+        companyId: Number(device.company_id),
+        deviceId,
+        deviceName: String(updatePayload.name || device.name),
+        deviceIp: String(device.ip_address),
+        changes,
+      }).catch((err) => console.error('[Evolution SSH Alert]', err));
+    }
 
     const inserted = await db('device_ssh_checks').where({ id: insertedId }).first();
     return serializeSshCheckRow(inserted);

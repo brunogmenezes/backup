@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { db } from '../db/connection';
+import { notifyConnectivityTransition } from './evolutionService';
 
 const execFileAsync = promisify(execFile);
 
@@ -67,6 +68,11 @@ export async function checkDeviceHeartbeat(
   const device = await db('devices').where({ id: deviceId }).first();
   if (!device) return null;
 
+  const previousOnline =
+    device.is_online === null || device.is_online === undefined
+      ? null
+      : Boolean(device.is_online);
+
   const { targetIp, viaGre } = resolveDevicePingTarget(device);
   const { isOnline, latencyMs } = await pingHostOnce(targetIp);
   const checkedAt = new Date().toISOString();
@@ -79,6 +85,19 @@ export async function checkDeviceHeartbeat(
       last_ping_ms: latencyMs,
       last_ping_target: targetIp,
     });
+
+  // Trigger WhatsApp alert only on state transitions (Online -> Offline or Offline -> Online) to prevent spam
+  if (previousOnline !== null && previousOnline !== isOnline) {
+    notifyConnectivityTransition({
+      companyId: Number(device.company_id),
+      deviceId,
+      deviceName: String(device.name),
+      targetIp,
+      viaGre,
+      isOnline,
+      latencyMs,
+    }).catch((err) => console.error('[Evolution Heartbeat Alert]', err));
+  }
 
   return {
     deviceId,

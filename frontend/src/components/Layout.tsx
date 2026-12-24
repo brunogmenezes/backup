@@ -10,6 +10,7 @@ import {
   X,
   Server,
   Network,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,6 +19,7 @@ const navItems = [
   { to: '/companies', label: 'Empresas', icon: Building2, end: false },
   { to: '/gre', label: 'Túneis GRE (VPS)', icon: Network, end: false },
   { to: '/pureftp', label: 'Pure-FTPd & Backups', icon: HardDrive, end: false },
+  { to: '/evolution', label: 'Evolution (Alertas)', icon: MessageSquare, end: false },
   { to: '/security', label: 'Segurança & 2FA', icon: ShieldCheck, end: false },
 ];
 

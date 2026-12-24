@@ -41,6 +41,7 @@ export async function runMigrations(): Promise<void> {
       table.text('ftp_password_enc').nullable();
       table.string('ftp_directory', 255).nullable();
       table.boolean('ftp_synced').notNullable().defaultTo(false);
+      table.string('alert_whatsapp_id', 120).nullable();
       table.text('notes').nullable();
       table.timestamp('created_at').defaultTo(db.fn.now());
       table.timestamp('updated_at').defaultTo(db.fn.now());
@@ -90,6 +91,7 @@ export async function runMigrations(): Promise<void> {
       table.string('last_ssh_check_at', 40).nullable();
       table.string('last_ssh_status', 16).nullable();
       table.boolean('has_unseen_changes').notNullable().defaultTo(false);
+      table.string('last_backup_alert_at', 40).nullable();
       table.text('notes').nullable();
       table.timestamp('created_at').defaultTo(db.fn.now());
       table.timestamp('updated_at').defaultTo(db.fn.now());
@@ -119,12 +121,21 @@ export async function runMigrations(): Promise<void> {
       name: 'has_unseen_changes',
       add: (t) => t.boolean('has_unseen_changes').notNullable().defaultTo(false),
     },
+    { name: 'last_backup_alert_at', add: (t) => t.string('last_backup_alert_at', 40).nullable() },
   ];
   for (const col of deviceExtraColumns) {
     const exists = await db.schema.hasColumn('devices', col.name);
     if (!exists) {
       await db.schema.alterTable('devices', col.add);
     }
+  }
+
+  // Incremental column migration on companies
+  const hasCompanyAlertId = await db.schema.hasColumn('companies', 'alert_whatsapp_id');
+  if (!hasCompanyAlertId) {
+    await db.schema.alterTable('companies', (t) => {
+      t.string('alert_whatsapp_id', 120).nullable();
+    });
   }
 
   // 4. SSH Audit & Change History table
@@ -157,7 +168,41 @@ export async function runMigrations(): Promise<void> {
     });
   }
 
-  // 5. Local Pure-FTPd mirror table (for dev/offline mode or audit)
+  // 5. Evolution API configuration table (singleton row id=1)
+  const hasEvolution = await db.schema.hasTable('evolution_config');
+  if (!hasEvolution) {
+    await db.schema.createTable('evolution_config', (table) => {
+      table.increments('id').primary();
+      table.boolean('enabled').notNullable().defaultTo(false);
+      table.string('base_url', 255).notNullable().defaultTo('');
+      table.text('api_key_enc').nullable();
+      table.string('instance_name', 120).notNullable().defaultTo('');
+      table.string('default_recipient_id', 120).nullable();
+      table.boolean('notify_offline').notNullable().defaultTo(true);
+      table.boolean('notify_ssh_changes').notNullable().defaultTo(true);
+      table.boolean('notify_backup_overdue').notNullable().defaultTo(true);
+      table.integer('backup_overdue_days').notNullable().defaultTo(3);
+      table.timestamp('updated_at').defaultTo(db.fn.now());
+    });
+  }
+
+  // 6. Alert delivery history log
+  const hasAlertLogs = await db.schema.hasTable('alert_logs');
+  if (!hasAlertLogs) {
+    await db.schema.createTable('alert_logs', (table) => {
+      table.increments('id').primary();
+      table.integer('company_id').unsigned().nullable();
+      table.integer('device_id').unsigned().nullable();
+      table.string('alert_type', 32).notNullable(); // 'offline' | 'online' | 'ssh_change' | 'backup_overdue' | 'test'
+      table.string('recipient_id', 120).notNullable();
+      table.text('message').notNullable();
+      table.string('status', 16).notNullable(); // 'sent' | 'error'
+      table.text('error_message').nullable();
+      table.string('sent_at', 40).notNullable();
+    });
+  }
+
+  // 7. Local Pure-FTPd mirror table (for dev/offline mode or audit)
   const hasFtpMirror = await db.schema.hasTable('ftp_accounts_local');
   if (!hasFtpMirror) {
     await db.schema.createTable('ftp_accounts_local', (table) => {

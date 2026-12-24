@@ -19,6 +19,7 @@ export interface Company {
   ftpPassword: string;
   ftpDirectory: string;
   ftpSynced: boolean;
+  alertWhatsappId: string;
   notes: string;
   deviceCount?: number;
   createdAt?: string;

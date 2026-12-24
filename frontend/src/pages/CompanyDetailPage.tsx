@@ -19,6 +19,7 @@ import {
   Activity,
   History,
   AlertTriangle,
+  MessageSquare,
 } from 'lucide-react';
 import { apiDownloadFile, apiFetch } from '../api/client';
 import { BackupFileInfo, Company, Device } from '../types';
@@ -383,6 +384,20 @@ export const CompanyDetailPage: React.FC = () => {
                         <Copy className="h-3.5 w-3.5" />
                       )}
                     </button>
+                  </span>
+                </div>
+              </>
+            )}
+            {company.alertWhatsappId && (
+              <>
+                <div className="h-6 w-px bg-white/[0.07] hidden sm:block" />
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                    Alertas WhatsApp (ID)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-emerald-300">
+                    <MessageSquare className="h-3 w-3" />
+                    {company.alertWhatsappId}
                   </span>
                 </div>
               </>
