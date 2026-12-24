@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { Company, Device } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 interface MikrotikPreConfigModalProps {
   open: boolean;
@@ -29,6 +30,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   ftpServer,
   onClose,
 }) => {
+  const confirm = useConfirm();
   const [routerOsVersion, setRouterOsVersion] = useState<'v6' | 'v7'>('v7');
   const [huaweiTunnelName, setHuaweiTunnelName] = useState('Tunnel728');
   const [includeIdentityAndClock, setIncludeIdentityAndClock] = useState(true);
@@ -203,9 +205,34 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
 
   const handleDeployViaSsh = async () => {
     if (!device || !script.trim()) return;
-    const confirmed = window.confirm(
-      `Enviar e aplicar esta pré-configuração diretamente em "${device.name}" (${device.ipAddress}:${device.sshPort}) via SSH?\n\nRevise os blocos selecionados antes de confirmar.`
-    );
+    const selectedBlocks = isHuawei
+      ? [
+          includeGreVpn && `Túnel GRE (${huaweiTunnelName})`,
+          includeScheduledBackup && 'Backup Automático FTP',
+        ].filter(Boolean)
+      : [
+          includeIdentityAndClock && 'Identity & NTP',
+          includeDns && 'DNS',
+          includeSnmp && 'SNMP',
+          includeScheduledBackup && 'Backup Agendado',
+          includeGreVpn && 'Túnel GRE',
+          includeSecurityHardening && 'Hardening',
+          includeAdminUser && 'Usuário Admin',
+        ].filter(Boolean);
+
+    const confirmed = await confirm({
+      title: 'Enviar pré-configuração via SSH',
+      description: 'Os comandos selecionados serão enviados e aplicados diretamente no equipamento.',
+      targetLabel: `${device.name} · ${device.ipAddress}:${device.sshPort}`,
+      targetSublabel: `${isHuawei ? 'Huawei VRP' : `MikroTik RouterOS ${routerOsVersion}`}${
+        selectedBlocks.length > 0 ? ` • ${selectedBlocks.join(', ')}` : ''
+      }`,
+      note: 'Revise os blocos selecionados no preview antes de confirmar a aplicação.',
+      confirmLabel: 'Enviar e Aplicar',
+      cancelLabel: 'Cancelar',
+      variant: 'primary',
+      icon: 'send',
+    });
     if (!confirmed) return;
 
     setDeployingSsh(true);

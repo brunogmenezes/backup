@@ -226,8 +226,35 @@ html[data-theme="coffee"][data-accent="rose"] {
 /* Keep solid semantic buttons crisp white text in all themes */
 .bg-emerald-600,
 .bg-cyan-600,
-.bg-rose-600 {
+.bg-rose-600,
+.bg-amber-600 {
   color: #ffffff !important;
+}
+
+/* Smooth modal entrance animations */
+@keyframes ns-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ns-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.ns-backdrop-in {
+  animation: ns-backdrop-in 0.14s ease-out both;
+}
+.ns-modal-in {
+  animation: ns-modal-in 0.17s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* --- COFFEE & CLEAN DARK SURFACE MAPPING --- */
@@ -392,19 +419,23 @@ html[data-theme="light"] .text-rose-200 {
 
 /* Re-enforce white text on solid accent buttons in Light Theme */
 html[data-theme="light"] .ns-btn-accent,
+html[data-theme="light"] .ns-btn-accent *,
 html[data-theme="light"] .bg-gradient-to-r.from-cyan-500,
 html[data-theme="light"] .bg-gradient-to-r.from-emerald-500,
 html[data-theme="light"] .bg-indigo-600,
 html[data-theme="light"] .bg-emerald-600,
 html[data-theme="light"] .bg-cyan-600,
-html[data-theme="light"] .bg-rose-600 {
+html[data-theme="light"] .bg-rose-600,
+html[data-theme="light"] .bg-amber-600 {
   color: #ffffff !important;
 }
 html[data-theme="light"] .bg-gradient-to-r.from-cyan-500 *,
 html[data-theme="light"] .bg-gradient-to-r.from-emerald-500 *,
 html[data-theme="light"] .bg-indigo-600 *,
 html[data-theme="light"] .bg-emerald-600 *,
-html[data-theme="light"] .bg-cyan-600 * {
+html[data-theme="light"] .bg-cyan-600 *,
+html[data-theme="light"] .bg-rose-600 *,
+html[data-theme="light"] .bg-amber-600 * {
   color: #ffffff !important;
 }
 

@@ -26,6 +26,7 @@ import { BackupFileInfo, Company, Device } from '../types';
 import { DeviceModal } from '../components/DeviceModal';
 import { MikrotikPreConfigModal } from '../components/MikrotikPreConfigModal';
 import { DeviceHistoryModal } from '../components/DeviceHistoryModal';
+import { useConfirm } from '../context/ConfirmContext';
 
 interface CompanyDetailResponse {
   company: Company;
@@ -86,6 +87,7 @@ function getBackupFreshnessStyle(iso: string | null) {
 
 export const CompanyDetailPage: React.FC = () => {
   const { id } = useParams();
+  const confirm = useConfirm();
   const [data, setData] = useState<CompanyDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'devices' | 'backups'>('devices');
@@ -193,9 +195,19 @@ export const CompanyDetailPage: React.FC = () => {
   };
 
   const handleDeleteDevice = async (device: Device) => {
-    if (!window.confirm(`Remover dispositivo "${device.name}" (${device.ipAddress})?`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Remover dispositivo',
+      description:
+        'O equipamento e seu histórico de checagens SSH serão removidos do cadastro desta empresa.',
+      targetLabel: `${device.name} · ${device.ipAddress}`,
+      targetSublabel: [device.brand, device.model].filter(Boolean).join(' • ') || undefined,
+      note: 'Os arquivos de backup já salvos no servidor Pure-FTPd não serão excluídos.',
+      confirmLabel: 'Remover Dispositivo',
+      cancelLabel: 'Cancelar',
+      variant: 'danger',
+      icon: 'trash',
+    });
+    if (!confirmed) return;
     await apiFetch(`/devices/${device.id}`, { method: 'DELETE' });
     loadDetail();
   };

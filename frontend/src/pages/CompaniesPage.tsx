@@ -13,8 +13,10 @@ import {
 import { apiFetch } from '../api/client';
 import { Company } from '../types';
 import { CompanyModal } from '../components/CompanyModal';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const CompaniesPage: React.FC = () => {
+  const confirm = useConfirm();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -41,9 +43,18 @@ export const CompaniesPage: React.FC = () => {
   }, [search]);
 
   const handleDelete = async (company: Company) => {
-    const confirmed = window.confirm(
-      `Deseja realmente excluir a empresa "${company.name}" e todos os seus dispositivos cadastrados?`
-    );
+    const confirmed = await confirm({
+      title: 'Excluir empresa',
+      description:
+        'Esta ação removerá permanentemente a empresa, todos os seus dispositivos cadastrados e a conta Pure-FTPd vinculada.',
+      targetLabel: company.name,
+      targetSublabel: company.ftpUsername ? `Conta FTP: ${company.ftpUsername}` : undefined,
+      note: 'Esta operação não pode ser desfeita.',
+      confirmLabel: 'Excluir Empresa',
+      cancelLabel: 'Cancelar',
+      variant: 'danger',
+      icon: 'trash',
+    });
     if (!confirmed) return;
     await apiFetch(`/companies/${company.id}?deleteFtpUser=true`, {
       method: 'DELETE',

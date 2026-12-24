@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Network, RefreshCw, Plus, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { ParsedVpsTunnel } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 interface GreListResponse {
   manageEnabled: boolean;
@@ -11,6 +12,7 @@ interface GreListResponse {
 }
 
 export const GreTunnelsPage: React.FC = () => {
+  const confirm = useConfirm();
   const [data, setData] = useState<GreListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
@@ -73,11 +75,19 @@ export const GreTunnelsPage: React.FC = () => {
   };
 
   const handleRemove = async (iface: string) => {
-    if (
-      !window.confirm(
-        `Derrubar e remover o túnel GRE "${iface}" de /etc/network/interfaces.d/?`
-      )
-    ) {
+    const confirmed = await confirm({
+      title: 'Derrubar e remover túnel GRE',
+      description:
+        'A interface será encerrada na VPS e o arquivo de configuração correspondente será removido.',
+      targetLabel: iface,
+      targetSublabel: '/etc/network/interfaces.d/',
+      note: 'A comunicação privada via túnel GRE com o equipamento remoto será interrompida.',
+      confirmLabel: 'Remover Túnel',
+      cancelLabel: 'Cancelar',
+      variant: 'danger',
+      icon: 'network',
+    });
+    if (!confirmed) {
       return;
     }
     setFeedback('');

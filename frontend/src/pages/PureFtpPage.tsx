@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { PureFtpConfigSummary, PureFtpUser } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 interface BackupRetentionConfig {
   enabled: boolean;
@@ -59,6 +60,7 @@ interface PureFtpStatusResponse {
 }
 
 export const PureFtpPage: React.FC = () => {
+  const confirm = useConfirm();
   const [status, setStatus] = useState<PureFtpStatusResponse | null>(null);
   const [users, setUsers] = useState<PureFtpUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -138,7 +140,19 @@ export const PureFtpPage: React.FC = () => {
   };
 
   const handleDelete = async (u: PureFtpUser) => {
-    if (!window.confirm(`Excluir conta FTP "${u.username}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Excluir conta Pure-FTPd',
+      description:
+        'A credencial será removida da tabela MySQL do Pure-FTPd e novos envios de backup com este usuário serão recusados.',
+      targetLabel: u.username,
+      targetSublabel: u.directory || undefined,
+      note: 'Os arquivos já armazenados no diretório do servidor permanecem preservados.',
+      confirmLabel: 'Excluir Conta',
+      cancelLabel: 'Cancelar',
+      variant: 'danger',
+      icon: 'trash',
+    });
+    if (!confirmed) return;
     await apiFetch(`/pureftp/users/${encodeURIComponent(u.username)}`, {
       method: 'DELETE',
     });
@@ -207,9 +221,17 @@ export const PureFtpPage: React.FC = () => {
 
   const handleRunRetention = async (dryRun: boolean) => {
     if (!dryRun) {
-      const ok = window.confirm(
-        `Executar limpeza agora removendo arquivos de backup com mais de ${retentionDays} dia(s)?\n\nO último backup (ou conjunto do mesmo dia) de cada equipamento será sempre preservado.`
-      );
+      const ok = await confirm({
+        title: 'Executar limpeza de backups antigos',
+        description: `Todos os arquivos de backup com mais de ${retentionDays} dia(s) serão removidos permanentemente do armazenamento.`,
+        targetLabel: `Retenção configurada: ${retentionDays} dia(s)`,
+        targetSublabel: 'Política global aplicada a todas as empresas',
+        note: 'Regra de segurança: o arquivo mais recente (ou conjunto de arquivos do mesmo equipamento do mesmo dia) é sempre preservado, independente da data.',
+        confirmLabel: 'Executar Limpeza',
+        cancelLabel: 'Cancelar',
+        variant: 'warning',
+        icon: 'shield',
+      });
       if (!ok) return;
     }
     setRunningCleanup(true);
