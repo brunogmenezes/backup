@@ -329,7 +329,7 @@ function deployToZteSsh(conn: Client, params: SshDeployParams): Promise<SshDeplo
 
     const globalTimer = setTimeout(() => {
       finish(new Error('Tempo esgotado durante a aplicação dos comandos na OLT ZTE via SSH.'));
-    }, 35000);
+    }, 65000);
 
     conn.shell({ term: 'vt100', cols: 160, rows: 40 }, (err, stream) => {
       if (err) {
@@ -347,7 +347,7 @@ function deployToZteSsh(conn: Client, params: SshDeployParams): Promise<SshDeplo
           stream.write(`${cmd}\n`);
           const isSlow = /^(write|save|upload|commit)/i.test(cmd);
           if (isSlow) {
-            for (let attempt = 0; attempt < 16; attempt++) {
+            for (let attempt = 0; attempt < 70; attempt++) {
               await sleep(500);
               const delta = buffer.slice(beforeLen);
               if (/\[Y\/N\]\s*:?\s*$/i.test(delta.slice(-80))) {

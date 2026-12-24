@@ -423,7 +423,7 @@ function runZteForceBackupTelnet(params: {
 
     const timer = setTimeout(() => {
       finish(new Error(`Tempo esgotado ao forçar backup na OLT ZTE (${params.host}:${params.port}).`));
-    }, 40000);
+    }, 85000);
 
     const hasPrivPrompt = (text: string) => /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(text.slice(-180));
     const hasExecPrompt = (text: string) => /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(text.slice(-180));
@@ -448,16 +448,16 @@ function runZteForceBackupTelnet(params: {
       writeLine('terminal length 0');
       await sleep(300);
 
-      // 1. Write current config to startrun.dat
+      // 1. Write current config to startrun.dat (TITAN C6xx can take 15-25s; exits early as soon as # returns)
       const writeStart = buffer.length;
       writeLine('write');
-      await waitPrompt(writeStart, 8000);
+      await waitPrompt(writeStart, 35000);
 
-      // 2. Primary ZTE C300/C320 V2.1.0 upload syntax
+      // 2. Primary ZTE C300/C320/C6xx upload syntax
       const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
       const up1Start = buffer.length;
       writeLine(cmd1);
-      let upOut = await waitPrompt(up1Start, 14000);
+      let upOut = await waitPrompt(up1Start, 25000);
 
       // 3. Fallback syntax A (upload cfg startrun.dat ...)
       if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
@@ -587,7 +587,7 @@ function runZteForceBackupSsh(params: {
 
     const timer = setTimeout(() => {
       finish(new Error(`Tempo esgotado ao forçar backup na OLT ZTE via SSH (${params.host}:${params.port}).`));
-    }, 45000);
+    }, 85000);
 
     conn.on('keyboard-interactive', (_n, _i, _l, prompts, done) => {
       done(prompts.map(() => params.password));
@@ -626,12 +626,12 @@ function runZteForceBackupSsh(params: {
 
           const writeStart = buffer.length;
           stream.write('write\n');
-          await waitPrompt(writeStart, 8000);
+          await waitPrompt(writeStart, 35000);
 
           const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
           const up1Start = buffer.length;
           stream.write(`${cmd1}\n`);
-          let upOut = await waitPrompt(up1Start, 14000);
+          let upOut = await waitPrompt(up1Start, 25000);
 
           if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
             const cmd2 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
