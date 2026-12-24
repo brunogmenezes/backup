@@ -79,6 +79,8 @@ export async function runMigrations(): Promise<void> {
       table.string('firmware_version', 80).nullable();
       table.integer('winbox_port').nullable().defaultTo(8291);
       table.integer('ssh_port').nullable().defaultTo(22);
+      table.string('access_protocol', 16).notNullable().defaultTo('ssh');
+      table.text('enable_password_enc').nullable();
       table.string('ftp_username_override', 80).nullable();
       table.text('ftp_password_override_enc').nullable();
       table.string('last_backup_at', 40).nullable();
@@ -122,6 +124,11 @@ export async function runMigrations(): Promise<void> {
       add: (t) => t.boolean('has_unseen_changes').notNullable().defaultTo(false),
     },
     { name: 'last_backup_alert_at', add: (t) => t.string('last_backup_alert_at', 40).nullable() },
+    {
+      name: 'access_protocol',
+      add: (t) => t.string('access_protocol', 16).notNullable().defaultTo('ssh'),
+    },
+    { name: 'enable_password_enc', add: (t) => t.text('enable_password_enc').nullable() },
   ];
   for (const col of deviceExtraColumns) {
     const exists = await db.schema.hasColumn('devices', col.name);

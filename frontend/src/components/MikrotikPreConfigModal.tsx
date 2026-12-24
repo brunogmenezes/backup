@@ -67,6 +67,13 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   const isHuawei = Boolean(device?.brand?.toLowerCase().includes('huawei'));
+  const isZte = Boolean(device?.brand?.toLowerCase().includes('zte'));
+  const vendorType: 'mikrotik' | 'huawei' | 'zte' = isHuawei
+    ? 'huawei'
+    : isZte
+      ? 'zte'
+      : 'mikrotik';
+  const accessProtoLabel = device?.accessProtocol === 'telnet' ? 'Telnet' : 'SSH';
 
   const getGreVpsIpOnly = (dev: Device | null) =>
     dev?.greVpsTunnelIp ? dev.greVpsTunnelIp.split('/')[0].trim() : '';
@@ -76,10 +83,11 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     const hasGre = Boolean(device.hasGreVpn);
     const greIpOnly = getGreVpsIpOnly(device);
     const huawei = device.brand.toLowerCase().includes('huawei');
+    const zte = device.brand.toLowerCase().includes('zte');
     setRouterOsVersion(device.routerOsVersion === 'v6' ? 'v6' : 'v7');
     setIncludeIdentityAndClock(!huawei);
-    setIncludeSnmp(!huawei && Boolean(device.snmpCommunity));
-    setIncludeGreVpn(hasGre);
+    setIncludeSnmp(!huawei && !zte && Boolean(device.snmpCommunity));
+    setIncludeGreVpn(hasGre && !zte);
     setActivePreview('mikrotik');
     setDeployResult(null);
     setVpsFeedback('');
@@ -119,7 +127,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
         {
           method: 'POST',
           body: JSON.stringify({
-            vendor: isHuawei ? 'huawei' : 'mikrotik',
+            vendor: vendorType,
             routerOsVersion,
             huaweiTunnelName,
             includeIdentityAndClock,
@@ -205,28 +213,38 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
 
   const handleDeployViaSsh = async () => {
     if (!device || !script.trim()) return;
-    const selectedBlocks = isHuawei
+    const selectedBlocks = isZte
       ? [
-          includeGreVpn && `Túnel GRE (${huaweiTunnelName})`,
+          includeIdentityAndClock && 'Auto-Write Diário',
           includeScheduledBackup && 'Backup Automático FTP',
-        ].filter(Boolean)
-      : [
-          includeIdentityAndClock && 'Identity & NTP',
-          includeDns && 'DNS',
           includeSnmp && 'SNMP',
-          includeScheduledBackup && 'Backup Agendado',
-          includeGreVpn && 'Túnel GRE',
-          includeSecurityHardening && 'Hardening',
-          includeAdminUser && 'Usuário Admin',
-        ].filter(Boolean);
+        ].filter(Boolean)
+      : isHuawei
+        ? [
+            includeGreVpn && `Túnel GRE (${huaweiTunnelName})`,
+            includeScheduledBackup && 'Backup Automático FTP',
+          ].filter(Boolean)
+        : [
+            includeIdentityAndClock && 'Identity & NTP',
+            includeDns && 'DNS',
+            includeSnmp && 'SNMP',
+            includeScheduledBackup && 'Backup Agendado',
+            includeGreVpn && 'Túnel GRE',
+            includeSecurityHardening && 'Hardening',
+            includeAdminUser && 'Usuário Admin',
+          ].filter(Boolean);
 
     const confirmed = await confirm({
-      title: 'Enviar pré-configuração via SSH',
+      title: `Enviar pré-configuração via ${accessProtoLabel}`,
       description: 'Os comandos selecionados serão enviados e aplicados diretamente no equipamento.',
-      targetLabel: `${device.name} · ${device.ipAddress}:${device.sshPort}`,
-      targetSublabel: `${isHuawei ? 'Huawei VRP' : `MikroTik RouterOS ${routerOsVersion}`}${
-        selectedBlocks.length > 0 ? ` • ${selectedBlocks.join(', ')}` : ''
-      }`,
+      targetLabel: `${device.name} · ${device.ipAddress}:${device.sshPort} (${accessProtoLabel})`,
+      targetSublabel: `${
+        isZte
+          ? 'ZTE ZXAN (C300 / C320)'
+          : isHuawei
+            ? 'Huawei VRP'
+            : `MikroTik RouterOS ${routerOsVersion}`
+      }${selectedBlocks.length > 0 ? ` • ${selectedBlocks.join(', ')}` : ''}`,
       note: 'Revise os blocos selecionados no preview antes de confirmar a aplicação.',
       confirmLabel: 'Enviar e Aplicar',
       cancelLabel: 'Cancelar',
@@ -245,7 +263,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
       }>(`/devices/${device.id}/apply-preconfig`, {
         method: 'POST',
         body: JSON.stringify({
-          vendor: isHuawei ? 'huawei' : 'mikrotik',
+          vendor: vendorType,
           script,
         }),
       });
@@ -283,7 +301,8 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-semibold text-white">
-                Pré-Config {isHuawei ? 'Huawei VRP' : 'MikroTik'} — {device.name}
+                Pré-Config {isZte ? 'ZTE ZXAN (OLT)' : isHuawei ? 'Huawei VRP' : 'MikroTik'} —{' '}
+                {device.name}
               </h2>
               <p className="text-xs text-slate-400">
                 {company?.name} • {device.ipAddress} ({device.model || device.brand})
@@ -301,7 +320,12 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 overflow-y-auto flex-1">
           {/* Left Controls */}
           <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-800 p-5 space-y-4 bg-slate-950/40">
-            {isHuawei ? (
+            {isZte ? (
+              <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
+                Plataforma: <strong className="text-white">ZTE ZXAN C300 / C320</strong> • Envio via{' '}
+                <strong className="font-mono text-indigo-300">{accessProtoLabel}</strong>
+              </div>
+            ) : isHuawei ? (
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
                   Interface Tunnel Huawei
@@ -342,8 +366,26 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Blocos de Configuração
               </p>
-              {(isHuawei
+              {(isZte
                 ? [
+                    {
+                      label: 'Auto-Write Diário (salva startrun.dat)',
+                      checked: includeIdentityAndClock,
+                      set: setIncludeIdentityAndClock,
+                    },
+                    {
+                      label: 'Backup Automático Pure-FTPd (file-server auto-backup)',
+                      checked: includeScheduledBackup,
+                      set: setIncludeScheduledBackup,
+                    },
+                    {
+                      label: `SNMP Leitura (${device.snmpCommunity || 'consultoria-ro'})`,
+                      checked: includeSnmp,
+                      set: setIncludeSnmp,
+                    },
+                  ]
+                : isHuawei
+                  ? [
                     {
                       label: 'Túnel VPN GRE (interface Tunnel)',
                       checked: includeGreVpn,

@@ -9,6 +9,7 @@ import { decryptSecret, encryptSecret } from '../utils/crypto';
 import { createZipBuffer } from '../utils/zip';
 import { generateMikrotikPreConfig } from '../services/mikrotikGenerator';
 import { generateHuaweiPreConfig } from '../services/huaweiGenerator';
+import { generateZtePreConfig } from '../services/zteGenerator';
 import {
   buildDebianInterfacesBlock,
   computePeerTunnelIp,
@@ -18,6 +19,10 @@ import {
   suggestNextGreInterfaceName,
 } from '../services/vpsGreService';
 import { discoverDeviceViaSsh } from '../services/sshDiscoveryService';
+import {
+  deployPreConfigViaTelnet,
+  discoverDeviceViaTelnet,
+} from '../services/telnetService';
 import { checkDeviceHeartbeat } from '../services/heartbeatService';
 import { findLatestBackupFilesForDevice } from '../services/backupScannerService';
 import {
@@ -54,6 +59,8 @@ const deviceSchema = z.object({
   firmwareVersion: z.string().optional().default(''),
   winboxPort: z.number().int().min(1).max(65535).optional().default(8291),
   sshPort: z.number().int().min(1).max(65535).optional().default(22),
+  accessProtocol: z.enum(['ssh', 'telnet']).optional().default('ssh'),
+  enablePassword: z.string().optional().default(''),
   ftpUsernameOverride: z.string().optional().default(''),
   ftpPasswordOverride: z.string().optional().default(''),
   lastBackupAt: z.string().nullable().optional(),
@@ -87,6 +94,8 @@ function serializeDevice(d: Record<string, unknown>) {
     firmwareVersion: String(d.firmware_version || ''),
     winboxPort: Number(d.winbox_port || 8291),
     sshPort: Number(d.ssh_port || 22),
+    accessProtocol: d.access_protocol === 'telnet' ? 'telnet' : 'ssh',
+    enablePassword: decryptSecret(d.enable_password_enc as string | null),
     ftpUsernameOverride: String(d.ftp_username_override || ''),
     ftpPasswordOverride: decryptSecret(d.ftp_password_override_enc as string | null),
     lastBackupAt: d.last_backup_at || null,
@@ -106,28 +115,39 @@ function serializeDevice(d: Record<string, unknown>) {
   };
 }
 
-// POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)
+// POST /api/devices/ssh-discover (testa acesso SSH ou Telnet e busca identity, marca, modelo, versão, SNMP e winbox)
 devicesRouter.post('/ssh-discover', async (req: Request, res: Response) => {
   const schema = z.object({
     ipAddress: z.string().min(3, 'Endereço IP é obrigatório'),
     sshPort: z.number().int().min(1).max(65535).optional().default(22),
-    username: z.string().min(1, 'Usuário SSH é obrigatório'),
-    password: z.string().min(1, 'Senha SSH é obrigatória'),
+    protocol: z.enum(['ssh', 'telnet']).optional().default('ssh'),
+    username: z.string().min(1, 'Usuário é obrigatório'),
+    password: z.string().min(1, 'Senha é obrigatória'),
+    enablePassword: z.string().optional().default(''),
   });
 
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados SSH inválidos.' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados de acesso inválidos.' });
     return;
   }
 
   try {
-    const info = await discoverDeviceViaSsh({
-      host: parsed.data.ipAddress,
-      port: parsed.data.sshPort,
-      username: parsed.data.username,
-      password: parsed.data.password,
-    });
+    const info =
+      parsed.data.protocol === 'telnet'
+        ? await discoverDeviceViaTelnet({
+            host: parsed.data.ipAddress,
+            port: parsed.data.sshPort,
+            username: parsed.data.username,
+            password: parsed.data.password,
+            enablePassword: parsed.data.enablePassword,
+          })
+        : await discoverDeviceViaSsh({
+            host: parsed.data.ipAddress,
+            port: parsed.data.sshPort,
+            username: parsed.data.username,
+            password: parsed.data.password,
+          });
     res.json(info);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
@@ -220,6 +240,10 @@ devicesRouter.post('/', async (req: Request, res: Response) => {
     firmware_version: data.firmwareVersion.trim() || null,
     winbox_port: data.winboxPort,
     ssh_port: data.sshPort,
+    access_protocol: data.accessProtocol,
+    enable_password_enc: data.enablePassword.trim()
+      ? encryptSecret(data.enablePassword.trim())
+      : null,
     ftp_username_override: data.ftpUsernameOverride.trim() || null,
     ftp_password_override_enc: data.ftpPasswordOverride.trim()
       ? encryptSecret(data.ftpPasswordOverride.trim())
@@ -348,6 +372,7 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
     firmware_version: data.firmwareVersion.trim() || null,
     winbox_port: data.winboxPort,
     ssh_port: data.sshPort,
+    access_protocol: data.accessProtocol,
     ftp_username_override: data.ftpUsernameOverride.trim() || null,
     last_backup_at:
       data.lastBackupAt !== undefined ? data.lastBackupAt : existing.last_backup_at,
@@ -357,6 +382,11 @@ devicesRouter.put('/:id', async (req: Request, res: Response) => {
 
   if (data.password && data.password.trim().length > 0) {
     updatePayload.password_enc = encryptSecret(data.password);
+  }
+  if (data.enablePassword !== undefined) {
+    updatePayload.enable_password_enc = data.enablePassword.trim()
+      ? encryptSecret(data.enablePassword.trim())
+      : null;
   }
   if (data.ftpPasswordOverride && data.ftpPasswordOverride.trim().length > 0) {
     updatePayload.ftp_password_override_enc = encryptSecret(data.ftpPasswordOverride.trim());
@@ -508,28 +538,39 @@ devicesRouter.get('/:id/backups/latest-download', async (req: Request, res: Resp
   res.send(zipBuffer);
 });
 
-// POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)
+// POST /api/devices/ssh-discover (testa acesso SSH ou Telnet e busca identity, marca, modelo, versão, SNMP e winbox)
 devicesRouter.post('/ssh-discover', async (req: Request, res: Response) => {
   const schema = z.object({
     ipAddress: z.string().min(3, 'Endereço IP é obrigatório'),
     sshPort: z.number().int().min(1).max(65535).optional().default(22),
-    username: z.string().min(1, 'Usuário SSH é obrigatório'),
-    password: z.string().min(1, 'Senha SSH é obrigatória'),
+    protocol: z.enum(['ssh', 'telnet']).optional().default('ssh'),
+    username: z.string().min(1, 'Usuário é obrigatório'),
+    password: z.string().min(1, 'Senha é obrigatória'),
+    enablePassword: z.string().optional().default(''),
   });
 
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados SSH inválidos.' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados de acesso inválidos.' });
     return;
   }
 
   try {
-    const info = await discoverDeviceViaSsh({
-      host: parsed.data.ipAddress,
-      port: parsed.data.sshPort,
-      username: parsed.data.username,
-      password: parsed.data.password,
-    });
+    const info =
+      parsed.data.protocol === 'telnet'
+        ? await discoverDeviceViaTelnet({
+            host: parsed.data.ipAddress,
+            port: parsed.data.sshPort,
+            username: parsed.data.username,
+            password: parsed.data.password,
+            enablePassword: parsed.data.enablePassword,
+          })
+        : await discoverDeviceViaSsh({
+            host: parsed.data.ipAddress,
+            port: parsed.data.sshPort,
+            username: parsed.data.username,
+            password: parsed.data.password,
+          });
     res.json(info);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
@@ -579,33 +620,62 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
     includeGreVpn && vpsGreIpOnly ? vpsGreIpOnly : env.pureFtp.serverHost;
 
   const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
-  const vendor = body.vendor === 'huawei' ? 'huawei' : body.vendor === 'mikrotik' ? 'mikrotik' : isHuawei ? 'huawei' : 'mikrotik';
+  const isZte = String(device.brand || '').toLowerCase().includes('zte');
+  const vendor =
+    body.vendor === 'huawei'
+      ? 'huawei'
+      : body.vendor === 'zte'
+        ? 'zte'
+        : body.vendor === 'mikrotik'
+          ? 'mikrotik'
+          : isHuawei
+            ? 'huawei'
+            : isZte
+              ? 'zte'
+              : 'mikrotik';
 
   const result =
-    vendor === 'huawei'
-      ? generateHuaweiPreConfig({
+    vendor === 'zte'
+      ? generateZtePreConfig({
           companyName: company.name,
           companySlug: company.slug,
           deviceName: device.name,
           deviceIp: device.ip_address,
           model: device.model || '',
           snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
-          hasGreVpn: Boolean(device.has_gre_vpn),
-          greRemoteIp,
-          greVpsIp,
-          greTunnelIp,
-          huaweiTunnelName: body.huaweiTunnelName || 'Tunnel728',
           ftpHost: body.ftpHost || defaultFtpHost,
           ftpPort: Number(body.ftpPort ?? env.pureFtp.serverPort ?? 21),
           ftpUser,
           ftpPassword,
-          includeIdentityAndClock: body.includeIdentityAndClock ?? false,
-          includeSnmp: body.includeSnmp ?? false,
+          includeAutoWrite: body.includeIdentityAndClock ?? true,
           includeScheduledBackup: body.includeScheduledBackup ?? true,
-          includeGreVpn,
-          backupInterval: body.backupInterval || '1d',
+          includeSnmp: body.includeSnmp ?? false,
+          backupScheduleTime: body.backupScheduleTime || '03:00:00',
         })
-      : generateMikrotikPreConfig({
+      : vendor === 'huawei'
+        ? generateHuaweiPreConfig({
+            companyName: company.name,
+            companySlug: company.slug,
+            deviceName: device.name,
+            deviceIp: device.ip_address,
+            model: device.model || '',
+            snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
+            hasGreVpn: Boolean(device.has_gre_vpn),
+            greRemoteIp,
+            greVpsIp,
+            greTunnelIp,
+            huaweiTunnelName: body.huaweiTunnelName || 'Tunnel728',
+            ftpHost: body.ftpHost || defaultFtpHost,
+            ftpPort: Number(body.ftpPort ?? env.pureFtp.serverPort ?? 21),
+            ftpUser,
+            ftpPassword,
+            includeIdentityAndClock: body.includeIdentityAndClock ?? false,
+            includeSnmp: body.includeSnmp ?? false,
+            includeScheduledBackup: body.includeScheduledBackup ?? true,
+            includeGreVpn,
+            backupInterval: body.backupInterval || '1d',
+          })
+        : generateMikrotikPreConfig({
           companyName: company.name,
           companySlug: company.slug,
           deviceName: device.name,
@@ -692,28 +762,54 @@ devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) =
   }
 
   const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
-  const vendor: 'mikrotik' | 'huawei' =
-    body.vendor === 'huawei' ? 'huawei' : body.vendor === 'mikrotik' ? 'mikrotik' : isHuawei ? 'huawei' : 'mikrotik';
+  const isZte = String(device.brand || '').toLowerCase().includes('zte');
+  const vendor: 'mikrotik' | 'huawei' | 'zte' =
+    body.vendor === 'huawei'
+      ? 'huawei'
+      : body.vendor === 'zte'
+        ? 'zte'
+        : body.vendor === 'mikrotik'
+          ? 'mikrotik'
+          : isHuawei
+            ? 'huawei'
+            : isZte
+              ? 'zte'
+              : 'mikrotik';
 
+  const protocol = device.access_protocol === 'telnet' ? 'telnet' : 'ssh';
   const password = decryptSecret(device.password_enc);
-  const sshPort = Number(device.ssh_port || 22);
+  const enablePassword = decryptSecret(device.enable_password_enc);
+  const accessPort = Number(device.ssh_port || (protocol === 'telnet' ? 23 : 22));
   const primaryHost = String(device.ip_address || '').trim();
   const greTunnelHost =
     Boolean(device.has_gre_vpn) && device.gre_tunnel_ip
       ? String(device.gre_tunnel_ip).split('/')[0].trim()
       : '';
 
+  const runDeploy = (targetHost: string) =>
+    protocol === 'telnet'
+      ? deployPreConfigViaTelnet({
+          host: targetHost,
+          port: accessPort,
+          username: String(device.username),
+          password,
+          enablePassword,
+          vendor,
+          script,
+        })
+      : deployPreConfigViaSsh({
+          host: targetHost,
+          port: accessPort,
+          username: String(device.username),
+          password,
+          vendor: vendor === 'huawei' ? 'huawei' : 'mikrotik',
+          script,
+        });
+
   try {
     let result;
     try {
-      result = await deployPreConfigViaSsh({
-        host: primaryHost,
-        port: sshPort,
-        username: String(device.username),
-        password,
-        vendor,
-        script,
-      });
+      result = await runDeploy(primaryHost);
     } catch (primaryErr) {
       const msg = (primaryErr as Error).message || '';
       const isNetErr =
@@ -721,14 +817,7 @@ devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) =
         msg.includes('inacessível') ||
         msg.includes('Timeout');
       if (isNetErr && greTunnelHost && greTunnelHost !== primaryHost) {
-        result = await deployPreConfigViaSsh({
-          host: greTunnelHost,
-          port: sshPort,
-          username: String(device.username),
-          password,
-          vendor,
-          script,
-        });
+        result = await runDeploy(greTunnelHost);
       } else {
         throw primaryErr;
       }
@@ -740,28 +829,39 @@ devicesRouter.post('/:id/apply-preconfig', async (req: Request, res: Response) =
   }
 });
 
-// POST /api/devices/ssh-discover (testa acesso SSH e busca identity, marca, modelo, versão, SNMP e winbox)
+// POST /api/devices/ssh-discover (testa acesso SSH ou Telnet e busca identity, marca, modelo, versão, SNMP e winbox)
 devicesRouter.post('/ssh-discover', async (req: Request, res: Response) => {
   const schema = z.object({
     ipAddress: z.string().min(3, 'Endereço IP é obrigatório'),
     sshPort: z.number().int().min(1).max(65535).optional().default(22),
-    username: z.string().min(1, 'Usuário SSH é obrigatório'),
-    password: z.string().min(1, 'Senha SSH é obrigatória'),
+    protocol: z.enum(['ssh', 'telnet']).optional().default('ssh'),
+    username: z.string().min(1, 'Usuário é obrigatório'),
+    password: z.string().min(1, 'Senha é obrigatória'),
+    enablePassword: z.string().optional().default(''),
   });
 
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados SSH inválidos.' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados de acesso inválidos.' });
     return;
   }
 
   try {
-    const info = await discoverDeviceViaSsh({
-      host: parsed.data.ipAddress,
-      port: parsed.data.sshPort,
-      username: parsed.data.username,
-      password: parsed.data.password,
-    });
+    const info =
+      parsed.data.protocol === 'telnet'
+        ? await discoverDeviceViaTelnet({
+            host: parsed.data.ipAddress,
+            port: parsed.data.sshPort,
+            username: parsed.data.username,
+            password: parsed.data.password,
+            enablePassword: parsed.data.enablePassword,
+          })
+        : await discoverDeviceViaSsh({
+            host: parsed.data.ipAddress,
+            port: parsed.data.sshPort,
+            username: parsed.data.username,
+            password: parsed.data.password,
+          });
     res.json(info);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });

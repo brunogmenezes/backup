@@ -599,7 +599,8 @@ export const CompanyDetailPage: React.FC = () => {
                             </button>
                           </div>
                           <p className="mt-0.5 text-[10px] text-slate-500 font-mono">
-                            {d.brand === 'MikroTik' ? `WB:${d.winboxPort} • ` : ''}SSH:{d.sshPort}
+                            {d.brand === 'MikroTik' ? `WB:${d.winboxPort} • ` : ''}
+                            {d.accessProtocol === 'telnet' ? 'Telnet' : 'SSH'}:{d.sshPort}
                           </p>
                         </td>
 

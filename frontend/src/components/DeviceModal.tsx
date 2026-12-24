@@ -40,9 +40,10 @@ interface SshDiscoveryResponse {
 
 const BRAND_PRESETS = [
   'MikroTik',
+  'Huawei',
+  'ZTE',
   'Ubiquiti',
   'Cisco',
-  'Huawei',
   'Fortinet',
   'Intelbras',
   'TP-Link',
@@ -77,6 +78,9 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
   const [snmpCommunity, setSnmpCommunity] = useState('');
   const [winboxPort, setWinboxPort] = useState(8291);
   const [sshPort, setSshPort] = useState(22);
+  const [accessProtocol, setAccessProtocol] = useState<'ssh' | 'telnet'>('ssh');
+  const [enablePassword, setEnablePassword] = useState('');
+  const [showEnablePass, setShowEnablePass] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -118,7 +122,10 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
       setGreRoutes(device.greRoutes || '');
       setSnmpCommunity(device.snmpCommunity || '');
       setWinboxPort(device.winboxPort || 8291);
-      setSshPort(device.sshPort || 22);
+      setSshPort(device.sshPort || (device.accessProtocol === 'telnet' ? 23 : 22));
+      setAccessProtocol(device.accessProtocol === 'telnet' ? 'telnet' : 'ssh');
+      setEnablePassword(device.enablePassword || '');
+      setShowEnablePass(false);
       setLastBackupAt(
         device.lastBackupAt ? device.lastBackupAt.slice(0, 16) : ''
       );
@@ -142,6 +149,9 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
       setSnmpCommunity('consultoria-ro');
       setWinboxPort(8291);
       setSshPort(22);
+      setAccessProtocol('ssh');
+      setEnablePassword('');
+      setShowEnablePass(false);
       setLastBackupAt('');
       setNotes('');
     }
@@ -191,13 +201,23 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
     setGreTunnelIp(sug.remoteTunnelIp);
   };
 
+  const handleToggleProtocol = (next: 'ssh' | 'telnet') => {
+    setAccessProtocol(next);
+    if (next === 'telnet' && sshPort === 22) {
+      setSshPort(23);
+    } else if (next === 'ssh' && sshPort === 23) {
+      setSshPort(22);
+    }
+  };
+
   const handleSshDiscover = async () => {
     setSshStatus(null);
     setError('');
+    const protoLabel = accessProtocol === 'telnet' ? 'Telnet' : 'SSH';
     if (!ipAddress.trim() || !username.trim() || !password) {
       setSshStatus({
         type: 'error',
-        message: 'Preencha IP, Porta SSH, Usuário e Senha antes de buscar via SSH.',
+        message: `Preencha IP, Porta ${protoLabel}, Usuário e Senha antes de buscar via ${protoLabel}.`,
       });
       return;
     }
@@ -208,9 +228,11 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
         method: 'POST',
         body: JSON.stringify({
           ipAddress: ipAddress.trim(),
-          sshPort: Number(sshPort) || 22,
+          sshPort: Number(sshPort) || (accessProtocol === 'telnet' ? 23 : 22),
+          protocol: accessProtocol,
           username: username.trim(),
           password,
+          enablePassword: enablePassword.trim(),
         }),
       });
 
@@ -234,7 +256,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
 
       setSshStatus({
         type: 'success',
-        message: `Acesso SSH validado! ${extras || info.rawSummary}`,
+        message: `Acesso ${protoLabel} validado! ${extras || info.rawSummary}`,
       });
     } catch (err) {
       setSshStatus({
@@ -271,7 +293,9 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
         provisionGreOnVps: hasGreVpn,
         snmpCommunity,
         winboxPort: Number(winboxPort) || 8291,
-        sshPort: Number(sshPort) || 22,
+        sshPort: Number(sshPort) || (accessProtocol === 'telnet' ? 23 : 22),
+        accessProtocol,
+        enablePassword,
         lastBackupAt: lastBackupAt ? new Date(lastBackupAt).toISOString() : null,
         notes,
       };
@@ -317,15 +341,44 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
             </div>
           )}
 
-          {/* Step 1: SSH Credentials & Auto-Discovery */}
+          {/* Step 1: SSH / Telnet Credentials & Auto-Discovery */}
           <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-indigo-300">
-                <Terminal className="h-4 w-4" />
-                <span className="text-sm font-semibold">
-                  Acesso SSH & Descoberta Automática
-                </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 text-indigo-300">
+                  <Terminal className="h-4 w-4" />
+                  <span className="text-sm font-semibold">
+                    Acesso Remoto & Descoberta Automática
+                  </span>
+                </div>
+
+                {/* Protocol Toggle: SSH vs Telnet */}
+                <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleProtocol('ssh')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      accessProtocol === 'ssh'
+                        ? 'ns-btn-accent'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    SSH
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleProtocol('telnet')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      accessProtocol === 'telnet'
+                        ? 'ns-btn-accent'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Telnet
+                  </button>
+                </div>
               </div>
+
               <button
                 type="button"
                 onClick={handleSshDiscover}
@@ -333,7 +386,9 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                 className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${discovering ? 'animate-spin' : ''}`} />
-                {discovering ? 'Conectando via SSH...' : 'Buscar Informações via SSH'}
+                {discovering
+                  ? `Conectando via ${accessProtocol === 'telnet' ? 'Telnet' : 'SSH'}...`
+                  : `Buscar Informações via ${accessProtocol === 'telnet' ? 'Telnet' : 'SSH'}`}
               </button>
             </div>
 
@@ -351,14 +406,14 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                   required
                   value={ipAddress}
                   onChange={(e) => setIpAddress(e.target.value)}
-                  placeholder="Ex: 172.16.196.2 ou 192.168.88.1"
+                  placeholder="Ex: 172.16.70.6 ou 172.16.196.2"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Porta SSH *
+                  {accessProtocol === 'telnet' ? 'Porta Telnet *' : 'Porta SSH *'}
                 </label>
                 <input
                   type="number"
@@ -386,7 +441,7 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin"
+                  placeholder={accessProtocol === 'telnet' ? 'zte' : 'admin'}
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -421,6 +476,43 @@ export const DeviceModal: React.FC<DeviceModalProps> = ({
                 </div>
               </div>
             </div>
+
+            {(accessProtocol === 'telnet' || brand === 'ZTE' || brand === 'Cisco') && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 pt-0.5">
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    Senha Enable (opcional — p/ OLT ZTE / Cisco sem privilege 15)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      name="dev_enable_secret"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      spellCheck={false}
+                      value={enablePassword}
+                      onChange={(e) => setEnablePassword(e.target.value)}
+                      placeholder="Deixe vazio se o usuário já entra em #"
+                      className={`w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-xs font-mono text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none ${
+                        showEnablePass ? '' : 'secret-mask'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEnablePass((v) => !v)}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {showEnablePass ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {sshStatus && (
               <div

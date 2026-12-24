@@ -48,6 +48,8 @@ export interface Device {
   firmwareVersion: string;
   winboxPort: number;
   sshPort: number;
+  accessProtocol?: 'ssh' | 'telnet';
+  enablePassword?: string;
   ftpUsernameOverride: string;
   ftpPasswordOverride: string;
   lastBackupAt: string | null;

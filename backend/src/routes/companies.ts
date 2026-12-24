@@ -143,6 +143,8 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
       firmwareVersion: String(d.firmware_version || ''),
       winboxPort: Number(d.winbox_port || 8291),
       sshPort: Number(d.ssh_port || 22),
+      accessProtocol: d.access_protocol === 'telnet' ? 'telnet' : 'ssh',
+      enablePassword: decryptSecret(d.enable_password_enc),
       ftpUsernameOverride: String(d.ftp_username_override || ''),
       ftpPasswordOverride: decryptSecret(d.ftp_password_override_enc),
       lastBackupAt: d.last_backup_at || null,

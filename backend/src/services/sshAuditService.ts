@@ -1,6 +1,7 @@
 import { db } from '../db/connection';
 import { decryptSecret } from '../utils/crypto';
 import { discoverDeviceViaSsh, SshDiscoveryResult } from './sshDiscoveryService';
+import { discoverDeviceViaTelnet } from './telnetService';
 import { notifySshScenarioChange } from './evolutionService';
 
 export interface DeviceFieldChange {
@@ -150,7 +151,9 @@ export async function auditDeviceViaSsh(
   if (!device) return null;
 
   const password = decryptSecret(device.password_enc);
-  const sshPort = Number(device.ssh_port || 22);
+  const enablePassword = decryptSecret(device.enable_password_enc);
+  const protocol = device.access_protocol === 'telnet' ? 'telnet' : 'ssh';
+  const accessPort = Number(device.ssh_port || (protocol === 'telnet' ? 23 : 22));
   const primaryHost = String(device.ip_address || '').trim();
   const greTunnelHost =
     Boolean(device.has_gre_vpn) && device.gre_tunnel_ip
@@ -160,15 +163,26 @@ export async function auditDeviceViaSsh(
   const checkedAt = new Date().toISOString();
   let usedHost = primaryHost;
 
+  const runDiscover = (host: string) =>
+    protocol === 'telnet'
+      ? discoverDeviceViaTelnet({
+          host,
+          port: accessPort,
+          username: String(device.username),
+          password,
+          enablePassword,
+        })
+      : discoverDeviceViaSsh({
+          host,
+          port: accessPort,
+          username: String(device.username),
+          password,
+        });
+
   try {
     let discovered: SshDiscoveryResult;
     try {
-      discovered = await discoverDeviceViaSsh({
-        host: primaryHost,
-        port: sshPort,
-        username: String(device.username),
-        password,
-      });
+      discovered = await runDiscover(primaryHost);
     } catch (primaryErr) {
       // Fallback: if primary IP timed out / unreachable and GRE tunnel IP is different, try GRE IP!
       const msg = (primaryErr as Error).message || '';
@@ -178,12 +192,7 @@ export async function auditDeviceViaSsh(
         msg.includes('Timeout');
       if (isNetworkErr && greTunnelHost && greTunnelHost !== primaryHost) {
         usedHost = greTunnelHost;
-        discovered = await discoverDeviceViaSsh({
-          host: greTunnelHost,
-          port: sshPort,
-          username: String(device.username),
-          password,
-        });
+        discovered = await runDiscover(greTunnelHost);
       } else {
         throw primaryErr;
       }
