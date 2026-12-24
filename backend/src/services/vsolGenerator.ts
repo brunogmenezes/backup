@@ -6,7 +6,6 @@ export interface VsolPreConfigInput {
   model?: string;
   snmpCommunity?: string;
   includeSilenceAlarms?: boolean;
-  includeLocalAutoBackup?: boolean;
   includeHostname?: boolean;
   includeSnmp?: boolean;
 }
@@ -22,9 +21,9 @@ function safeVsolHostname(name: string): string {
 
 /**
  * Generates CLI pre-configuration for VSOL GPON/EPON OLTs (e.g. V1600G1-B, V1600D, V1600G).
- * Note: VSOL firmware does not support scheduled FTP upload of startup/running-config directly
- * (`auto-backup` only syncs running->startup locally), so NetSolutions automatically pulls
- * `show running-config` via Telnet/SSH every 24h and on demand via "Forçar Backup".
+ * Note: VSOL remote config backup is pulled automatically by NetSolutions via
+ * `configure terminal` -> `show running-config` (full GPON + ONUs + VLANs config),
+ * saved directly to `/var/pure-ftpd/<empresa>/` every 24h and on demand via "Forçar Backup".
  */
 export function generateVsolPreConfig(input: VsolPreConfigInput): VsolPreConfigOutput {
   const lines: string[] = [];
@@ -38,9 +37,9 @@ export function generateVsolPreConfig(input: VsolPreConfigInput): VsolPreConfigO
   lines.push(`# IP de Gestão: ${input.deviceIp}`);
   lines.push(`# Gerado em: ${new Date().toISOString()}`);
   lines.push('#');
-  lines.push('# NOTA: O backup remoto desta OLT VSOL é coletado automaticamente pelo');
-  lines.push('# NetSolutions via Pull ("show running-config" -> arquivo .conf no Pure-FTPd)');
-  lines.push('# a cada 24h e também sob demanda pelo botão "Forçar Backup".');
+  lines.push('# NOTA: O backup completo desta OLT VSOL (VLANs, profiles GPON e todas as ONUs)');
+  lines.push('# é coletado automaticamente pelo NetSolutions via Pull ("configure terminal" ->');
+  lines.push('# "show running-config") a cada 24h e sob demanda pelo botão "Forçar Backup".');
   lines.push('# ============================================================================');
   lines.push('');
 
@@ -58,20 +57,15 @@ export function generateVsolPreConfig(input: VsolPreConfigInput): VsolPreConfigO
     lines.push('alarm all print disable');
   }
 
-  if (input.includeLocalAutoBackup !== false) {
-    lines.push('');
-    lines.push('# 3. AUTO-BACKUP LOCAL (RUNNING-CONFIG -> STARTUP-CONFIG)');
-    lines.push('auto-backup running-config startup-config enable');
-  }
-
   if (input.includeSnmp && input.snmpCommunity) {
     lines.push('');
-    lines.push('# 4. SNMP LEITURA (MONITORAMENTO)');
+    lines.push('# 3. SNMP LEITURA (MONITORAMENTO)');
+    lines.push('snmp-server start');
     lines.push(`snmp-server community ${input.snmpCommunity} ro`);
   }
 
   lines.push('');
-  lines.push('# 5. SAIR E SALVAR CONFIGURAÇÃO NA FLASH');
+  lines.push('# 4. SAIR E SALVAR CONFIGURAÇÃO EM /mnt/custfs/usrcfg.conf');
   lines.push('end');
   lines.push('write');
 

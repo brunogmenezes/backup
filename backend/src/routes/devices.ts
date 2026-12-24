@@ -698,7 +698,6 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
           model: device.model || '',
           snmpCommunity: body.snmpCommunity ?? device.snmp_community ?? 'consultoria-ro',
           includeSilenceAlarms: body.includeSilenceAlarms ?? true,
-          includeLocalAutoBackup: body.includeScheduledBackup ?? true,
           includeHostname: body.includeIdentityAndClock ?? false,
           includeSnmp: body.includeSnmp ?? false,
         })

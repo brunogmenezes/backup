@@ -226,7 +226,6 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
     const selectedBlocks = isVsol
       ? [
           includeSilenceAlarms && 'Silenciar Alarmes no Terminal',
-          includeScheduledBackup && 'Auto-Backup Local',
           includeIdentityAndClock && 'Hostname',
           includeSnmp && 'SNMP',
         ].filter(Boolean)
@@ -405,11 +404,6 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                       set: setIncludeSilenceAlarms,
                     },
                     {
-                      label: 'Auto-backup local (running-config → startup-config)',
-                      checked: includeScheduledBackup,
-                      set: setIncludeScheduledBackup,
-                    },
-                    {
                       label: `Definir Hostname (${device.name})`,
                       checked: includeIdentityAndClock,
                       set: setIncludeIdentityAndClock,
@@ -516,11 +510,11 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                   Backup Remoto Automático (Pull)
                 </p>
                 <p>
-                  OLTs VSOL salvam apenas localmente via <span className="font-mono">auto-backup</span>.
-                  Por isso, o NetSolutions coleta automaticamente o{' '}
-                  <span className="font-mono">show running-config</span> via {accessProtoLabel} a
-                  cada 24h (e também sob demanda no botão <strong>Forçar Backup</strong>), salvando
-                  o <span className="font-mono">.conf</span> limpo na pasta da empresa.
+                  O NetSolutions entra em <span className="font-mono">configure terminal</span> e
+                  coleta automaticamente o <span className="font-mono">show running-config</span>{' '}
+                  completo (VLANs, profiles GPON e todas as ONUs) via {accessProtoLabel} a cada 24h
+                  e sob demanda no botão <strong>Forçar Backup</strong>, salvando o{' '}
+                  <span className="font-mono">.conf</span> na pasta da empresa.
                 </p>
               </div>
             ) : includeScheduledBackup && (

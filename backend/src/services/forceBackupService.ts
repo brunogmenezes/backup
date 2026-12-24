@@ -744,7 +744,7 @@ export function cleanVsolRunningConfig(rawOutput: string): string {
   const lines = cleaned.split('\n');
   let startIdx = 0;
   for (let i = 0; i < Math.min(lines.length, 10); i++) {
-    if (/^\s*(?:[A-Za-z0-9_.-]+#\s*)?show\s+running-config\s*$/i.test(lines[i])) {
+    if (/^\s*(?:[A-Za-z0-9_.-]+(?:\([^)]*\))?#\s*)?show\s+running-config\s*$/i.test(lines[i])) {
       startIdx = i + 1;
       break;
     }
@@ -817,7 +817,7 @@ function runVsolPullBackupTelnet(params: {
     }, 65000);
 
     const hasPrivPrompt = (text: string) =>
-      /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(stripVsolAlarmLines(text).slice(-220));
+      /(?:^|\n)[A-Za-z0-9_.-]{2,64}(?:\([^)]*\))?#\s*$/.test(stripVsolAlarmLines(text).slice(-220));
     const hasExecPrompt = (text: string) =>
       /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(stripVsolAlarmLines(text).slice(-220));
 
@@ -826,6 +826,10 @@ function runVsolPullBackupTelnet(params: {
       const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
       if (!socket.destroyed) socket.write('terminal length 0\r\n');
       await sleep(300);
+      // CRITICAL on VSOL: `show running-config` in `#` only prints L3 management;
+      // running it inside `configure terminal` (`(config)#`) prints the FULL GPON/ONU/profile config!
+      if (!socket.destroyed) socket.write('configure terminal\r\n');
+      await sleep(450);
       captureStart = buffer.length;
       if (!socket.destroyed) socket.write('show running-config\r\n');
     };
@@ -835,7 +839,10 @@ function runVsolPullBackupTelnet(params: {
       const rawCaptured = captureStart >= 0 ? buffer.slice(captureStart) : buffer;
       const configText = cleanVsolRunningConfig(rawCaptured);
       try {
-        if (!socket.destroyed) socket.write('exit\r\n');
+        if (!socket.destroyed) {
+          socket.write('end\r\n');
+          socket.write('exit\r\n');
+        }
       } catch {
         // ignore
       }
@@ -986,7 +993,7 @@ function runVsolPullBackupSsh(params: {
         let idleTimer: NodeJS.Timeout | null = null;
 
         const hasPrivPrompt = (text: string) =>
-          /(?:^|\n)[A-Za-z0-9_.-]{2,64}#\s*$/.test(stripVsolAlarmLines(text).slice(-220));
+          /(?:^|\n)[A-Za-z0-9_.-]{2,64}(?:\([^)]*\))?#\s*$/.test(stripVsolAlarmLines(text).slice(-220));
         const hasExecPrompt = (text: string) =>
           /(?:^|\n)[A-Za-z0-9_.-]{2,64}>\s*$/.test(stripVsolAlarmLines(text).slice(-220));
 
@@ -996,7 +1003,7 @@ function runVsolPullBackupSsh(params: {
           const rawCaptured = captureStart >= 0 ? buffer.slice(captureStart) : buffer;
           const configText = cleanVsolRunningConfig(rawCaptured);
           try {
-            stream.write('exit\n');
+            stream.write('end\nexit\n');
             stream.end();
           } catch {
             // ignore
@@ -1040,13 +1047,20 @@ function runVsolPullBackupSsh(params: {
             started = true;
             stream.write('terminal length 0\n');
             setTimeout(() => {
+              try {
+                stream.write('configure terminal\n');
+              } catch {
+                // ignore
+              }
+            }, 300);
+            setTimeout(() => {
               captureStart = buffer.length;
               try {
                 stream.write('show running-config\n');
               } catch {
                 // ignore
               }
-            }, 300);
+            }, 750);
             return;
           }
           if (!sentEnable && hasExecPrompt(tail)) {
