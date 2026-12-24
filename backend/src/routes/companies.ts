@@ -17,6 +17,7 @@ import {
 import { checkAllHeartbeats } from '../services/heartbeatService';
 import { suggestNextGreInterfaceName } from '../services/vpsGreService';
 import { auditAllDevicesViaSsh } from '../services/sshAuditService';
+import { getBriefAdvisoriesForDevices } from '../services/mikrotikAdvisoryService';
 
 export const companiesRouter = Router();
 companiesRouter.use(requireAuth);
@@ -114,10 +115,12 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
     company.ftp_username || company.slug || company.name,
     devices.map((d) => String(d.gre_interface_name || ''))
   );
+  const firmwareAdvisories = await getBriefAdvisoriesForDevices(devices);
 
   res.json({
     company: serializeCompany(company, devices.length),
     nextGreInterfaceName,
+    firmwareAdvisories,
     devices: devices.map((d) => ({
       id: Number(d.id),
       companyId: Number(d.company_id),

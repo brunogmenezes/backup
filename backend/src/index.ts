@@ -13,11 +13,13 @@ import { pureFtpRouter } from './routes/pureftp';
 import { greRouter } from './routes/gre';
 import { evolutionRouter } from './routes/evolution';
 import { ipamRouter } from './routes/ipam';
+import { mikrotikAdvisorRouter } from './routes/mikrotikAdvisor';
 import { scanBackups } from './services/backupScannerService';
 import { checkAllHeartbeats } from './services/heartbeatService';
 import { auditAllDevicesViaSsh } from './services/sshAuditService';
 import { runOverdueBackupAlerts } from './services/evolutionService';
 import { runBackupRetentionCleanup } from './services/backupRetentionService';
+import { syncMikrotikChangelogs } from './services/mikrotikAdvisoryService';
 
 async function bootstrap() {
   await runMigrations();
@@ -57,6 +59,7 @@ async function bootstrap() {
   app.use('/api/gre', greRouter);
   app.use('/api/evolution', evolutionRouter);
   app.use('/api/ipam', ipamRouter);
+  app.use('/api/mikrotik-advisor', mikrotikAdvisorRouter);
 
   // Serve built frontend in production (single container / PM2 VPS deploy)
   const frontendDist = path.resolve(__dirname, '../../frontend/dist');
@@ -117,6 +120,18 @@ async function bootstrap() {
       console.error('[BackupRetention]', err)
     );
   }, 12 * 60 * 60 * 1000);
+
+  // Periodic MikroTik RouterOS Stable RSS & Changelogs sync (initial 10s after boot + every 6h)
+  setTimeout(() => {
+    syncMikrotikChangelogs().catch((err) =>
+      console.error('[MikrotikAdvisor]', err)
+    );
+  }, 10000);
+  setInterval(() => {
+    syncMikrotikChangelogs().catch((err) =>
+      console.error('[MikrotikAdvisor]', err)
+    );
+  }, 6 * 60 * 60 * 1000);
 
   app.listen(env.port, () => {
     console.log(

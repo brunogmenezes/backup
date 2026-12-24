@@ -7,6 +7,7 @@ import {
   auditAllDevicesViaSsh,
   serializeSshCheckRow,
 } from '../services/sshAuditService';
+import { getBriefAdvisoriesForDevices } from '../services/mikrotikAdvisoryService';
 
 export const dashboardRouter = Router();
 dashboardRouter.use(requireAuth);
@@ -145,6 +146,23 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
     };
   });
 
+  const firmwareAdvisories = await getBriefAdvisoriesForDevices(devices);
+  let mikrotikVulnerableCount = 0;
+  let mikrotikOutdatedCount = 0;
+  let latestRouterOsV7: string | null = null;
+  let latestRouterOsV6: string | null = null;
+
+  for (const adv of Object.values(firmwareAdvisories)) {
+    if (adv.status === 'vulnerable') mikrotikVulnerableCount++;
+    else if (adv.status === 'outdated') mikrotikOutdatedCount++;
+    if (!adv.isLegacyV6 && adv.latestBranchVersion && !latestRouterOsV7) {
+      latestRouterOsV7 = adv.latestBranchVersion;
+    }
+    if (adv.isLegacyV6 && adv.latestBranchVersion && !latestRouterOsV6) {
+      latestRouterOsV6 = adv.latestBranchVersion;
+    }
+  }
+
   res.json({
     stats: {
       totalCompanies: companies.length,
@@ -159,6 +177,10 @@ dashboardRouter.get('/', async (_req: Request, res: Response) => {
       offlineCount,
       unknownCount,
       unseenChangeCount: unseenChangeAlerts.length,
+      mikrotikVulnerableCount,
+      mikrotikOutdatedCount,
+      latestRouterOsV7,
+      latestRouterOsV6,
     },
     pureFtp: getPureFtpConfigSummary(),
     offlineDevices: offlineDevices.slice(0, 12),

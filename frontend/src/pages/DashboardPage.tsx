@@ -13,6 +13,7 @@ import {
   WifiOff,
   History,
   CheckCheck,
+  ShieldAlert,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { DashboardData, DashboardUnseenChangeAlert } from '../types';
@@ -222,6 +223,45 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* RouterOS Firmware & CVE Summary Banner */}
+      {((stats.mikrotikVulnerableCount ?? 0) > 0 || (stats.mikrotikOutdatedCount ?? 0) > 0) && (
+        <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 border-rose-500/30">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-400">
+              <ShieldAlert className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-white">
+                RouterOS: {stats.mikrotikVulnerableCount || 0} equipamento(s) com CVEs/segurança e{' '}
+                {stats.mikrotikOutdatedCount || 0} desatualizado(s)
+              </p>
+              <p className="text-xs text-slate-400">
+                Última versão oficial Stable:{' '}
+                {stats.latestRouterOsV7 && (
+                  <span className="font-mono font-semibold text-emerald-400">
+                    v7 {stats.latestRouterOsV7}
+                  </span>
+                )}
+                {stats.latestRouterOsV7 && stats.latestRouterOsV6 ? ' • ' : ''}
+                {stats.latestRouterOsV6 && (
+                  <span className="font-mono font-semibold text-cyan-400">
+                    v6 {stats.latestRouterOsV6}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/routeros"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 transition-colors"
+          >
+            Ver Falhas & CVEs por Empresa
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* Unseen SSH Configuration/Firmware Change Alerts */}
       {data.unseenChangeAlerts && data.unseenChangeAlerts.length > 0 && (

@@ -306,6 +306,39 @@ export async function runMigrations(): Promise<void> {
     });
   }
 
+  // 11. MikroTik RouterOS Official Stable Releases & Changelogs cache
+  const hasMtkReleases = await db.schema.hasTable('mikrotik_releases');
+  if (!hasMtkReleases) {
+    await db.schema.createTable('mikrotik_releases', (table) => {
+      table.increments('id').primary();
+      table.string('version', 32).notNullable().unique();
+      table.integer('major_branch').notNullable(); // 7 | 6
+      table.string('channel', 24).notNullable().defaultTo('stable');
+      table.string('release_date', 40).nullable();
+      table.text('changelog_raw', 'mediumtext').nullable();
+      table.text('cves_json').nullable();
+      table.text('security_fixes_json', 'mediumtext').nullable();
+      table.text('critical_fixes_json', 'mediumtext').nullable();
+      table.integer('all_fixes_count').notNullable().defaultTo(0);
+      table.string('fetched_at', 40).nullable();
+    });
+  }
+
+  // 12. MikroTik Advisor Sync State (singleton id=1)
+  const hasMtkSync = await db.schema.hasTable('mikrotik_sync_state');
+  if (!hasMtkSync) {
+    await db.schema.createTable('mikrotik_sync_state', (table) => {
+      table.increments('id').primary();
+      table.string('latest_v7_version', 32).nullable();
+      table.string('latest_v7_date', 40).nullable();
+      table.string('latest_v6_version', 32).nullable();
+      table.string('latest_v6_date', 40).nullable();
+      table.string('last_sync_at', 40).nullable();
+      table.string('last_sync_status', 16).nullable();
+      table.text('last_sync_error').nullable();
+    });
+  }
+
   // Seed default admin user if table is empty
   const existingUsers = await db('users').count<{ count: number | string }>('id as count').first();
   const totalUsers = Number(existingUsers?.count ?? 0);

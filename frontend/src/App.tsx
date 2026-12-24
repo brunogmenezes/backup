@@ -11,6 +11,7 @@ import { CompanyDetailPage } from './pages/CompanyDetailPage';
 import { PureFtpPage } from './pages/PureFtpPage';
 import { GreTunnelsPage } from './pages/GreTunnelsPage';
 import { IpamPage } from './pages/IpamPage';
+import { RouterOsPage } from './pages/RouterOsPage';
 import { EvolutionPage } from './pages/EvolutionPage';
 import { SecurityPage } from './pages/SecurityPage';
 
@@ -50,6 +51,7 @@ export function App() {
                 <Route path="companies/:id" element={<CompanyDetailPage />} />
                 <Route path="gre" element={<GreTunnelsPage />} />
                 <Route path="ipam" element={<IpamPage />} />
+                <Route path="routeros" element={<RouterOsPage />} />
                 <Route path="pureftp" element={<PureFtpPage />} />
                 <Route path="evolution" element={<EvolutionPage />} />
                 <Route path="security" element={<SecurityPage />} />

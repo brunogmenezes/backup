@@ -154,6 +154,10 @@ export interface DashboardData {
     offlineCount: number;
     unknownCount: number;
     unseenChangeCount: number;
+    mikrotikVulnerableCount?: number;
+    mikrotikOutdatedCount?: number;
+    latestRouterOsV7?: string | null;
+    latestRouterOsV6?: string | null;
   };
   pureFtp: PureFtpConfigSummary;
   offlineDevices: Array<{
@@ -283,4 +287,113 @@ export interface GreSubnetSuggestion {
   remoteTunnelIp: string;
   availableBlocks: number;
   utilizationPercent: number;
+}
+
+export interface BriefFirmwareAdvisory {
+  status: 'up_to_date' | 'outdated' | 'vulnerable' | 'unknown';
+  installedVersion: string | null;
+  latestBranchVersion: string | null;
+  versionsBehind: number;
+  cveCount: number;
+  securityFixCount: number;
+  criticalFixCount: number;
+  isLegacyV6: boolean;
+}
+
+export interface ChangelogFixItem {
+  module: string;
+  text: string;
+  cves: string[];
+  introducedIn: string | null;
+  category: 'security' | 'critical' | 'network' | 'other';
+}
+
+export interface DeviceAdvisoryFix extends ChangelogFixItem {
+  fixedIn: string;
+  releaseDate: string | null;
+}
+
+export interface DeviceFirmwareAdvisory {
+  deviceId: number;
+  companyId: number;
+  companyName: string;
+  deviceName: string;
+  ipAddress: string;
+  model: string;
+  brand: string;
+  installedVersionRaw: string;
+  installedVersion: string | null;
+  majorBranch: number | null;
+  latestBranchVersion: string | null;
+  latestBranchDate: string | null;
+  latestV7Version: string | null;
+  status: 'up_to_date' | 'outdated' | 'vulnerable' | 'unknown';
+  isLegacyV6: boolean;
+  versionsBehind: number;
+  cves: Array<{
+    cve: string;
+    fixedIn: string;
+    releaseDate: string | null;
+    summary: string;
+  }>;
+  securityFixCount: number;
+  criticalFixCount: number;
+  networkFixCount: number;
+  totalFixesPending: number;
+  securityFixes?: DeviceAdvisoryFix[];
+  criticalFixes?: DeviceAdvisoryFix[];
+  networkFixes?: DeviceAdvisoryFix[];
+  missingReleases?: Array<{
+    version: string;
+    releaseDate: string | null;
+    cves: string[];
+    securityFixes: ChangelogFixItem[];
+    criticalFixes: ChangelogFixItem[];
+    allFixesCount: number;
+  }>;
+}
+
+export interface MikrotikSyncState {
+  latestV7Version: string | null;
+  latestV7Date: string | null;
+  latestV6Version: string | null;
+  latestV6Date: string | null;
+  lastSyncAt: string | null;
+  lastSyncStatus: string | null;
+  lastSyncError: string | null;
+  rssUrl: string;
+  changelogsUrl: string;
+}
+
+export interface MikrotikAdvisorOverview {
+  syncState: MikrotikSyncState;
+  summary: {
+    totalMikrotiks: number;
+    vulnerable: number;
+    outdated: number;
+    upToDate: number;
+    unknown: number;
+    totalUniqueCves: number;
+    cachedReleases: number;
+  };
+  companies: Array<{
+    companyId: number;
+    companyName: string;
+    totalMikrotiks: number;
+    vulnerableCount: number;
+    outdatedCount: number;
+    upToDateCount: number;
+    unknownCount: number;
+    devices: DeviceFirmwareAdvisory[];
+  }>;
+  recentReleases: Array<{
+    version: string;
+    majorBranch: number;
+    releaseDate: string | null;
+    cves: string[];
+    securityFixesCount: number;
+    criticalFixesCount: number;
+    allFixesCount: number;
+    changelogRaw: string;
+  }>;
 }

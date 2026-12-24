@@ -20,17 +20,25 @@ import {
   History,
   AlertTriangle,
   MessageSquare,
+  ShieldAlert,
 } from 'lucide-react';
 import { apiDownloadFile, apiFetch } from '../api/client';
-import { BackupFileInfo, Company, Device } from '../types';
+import {
+  BackupFileInfo,
+  BriefFirmwareAdvisory,
+  Company,
+  Device,
+} from '../types';
 import { DeviceModal } from '../components/DeviceModal';
 import { MikrotikPreConfigModal } from '../components/MikrotikPreConfigModal';
 import { DeviceHistoryModal } from '../components/DeviceHistoryModal';
+import { RouterOsAdvisoryModal } from '../components/RouterOsAdvisoryModal';
 import { useConfirm } from '../context/ConfirmContext';
 
 interface CompanyDetailResponse {
   company: Company;
   nextGreInterfaceName?: string;
+  firmwareAdvisories?: Record<number, BriefFirmwareAdvisory>;
   devices: Device[];
   backupFiles: BackupFileInfo[];
   ftpServer: { host: string; port: number };
@@ -105,6 +113,7 @@ export const CompanyDetailPage: React.FC = () => {
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [preConfigDevice, setPreConfigDevice] = useState<Device | null>(null);
   const [historyDevice, setHistoryDevice] = useState<Device | null>(null);
+  const [advisoryDeviceId, setAdvisoryDeviceId] = useState<number | null>(null);
 
   const loadDetail = async () => {
     try {
@@ -520,9 +529,9 @@ export const CompanyDetailPage: React.FC = () => {
                           </button>
                         </td>
 
-                        {/* Device name + brand/model + version */}
+                        {/* Device name + brand/model + version + RouterOS CVE/outdated indicator */}
                         <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
                             <span className="font-semibold text-white text-[13px]">
                               {d.name}
                             </span>
@@ -533,6 +542,39 @@ export const CompanyDetailPage: React.FC = () => {
                                   : `ROS ${d.routerOsVersion}`}
                               </span>
                             )}
+                            {(() => {
+                              const adv = data.firmwareAdvisories?.[d.id];
+                              if (!adv || adv.status === 'unknown') return null;
+                              if (adv.status === 'vulnerable') {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdvisoryDeviceId(d.id)}
+                                    title={`Versão vulnerável (${adv.versionsBehind} release(s) atrás de ${adv.latestBranchVersion}) • ${adv.cveCount} CVE(s), ${adv.securityFixCount} correção(ões) de segurança — Clique para ver falhas`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400 hover:bg-rose-500/20 transition-colors cursor-pointer"
+                                  >
+                                    <ShieldAlert className="h-2.5 w-2.5" />
+                                    {adv.cveCount > 0
+                                      ? `${adv.cveCount} CVE${adv.cveCount > 1 ? 's' : ''}`
+                                      : 'Segurança'}
+                                  </button>
+                                );
+                              }
+                              if (adv.status === 'outdated') {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdvisoryDeviceId(d.id)}
+                                    title={`Desatualizado: última Stable é ${adv.latestBranchVersion} (${adv.versionsBehind} release(s) atrás) — Clique para ver falhas corrigidas`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                                  >
+                                    <AlertTriangle className="h-2.5 w-2.5" />
+                                    Desat.
+                                  </button>
+                                );
+                              }
+                              return null;
+                            })()}
                           </div>
                           <p className="mt-0.5 text-[11px] text-slate-400 whitespace-nowrap">
                             {d.brand}
@@ -804,6 +846,11 @@ export const CompanyDetailPage: React.FC = () => {
         device={historyDevice}
         onClose={() => setHistoryDevice(null)}
         onUpdated={loadDetail}
+      />
+
+      <RouterOsAdvisoryModal
+        deviceId={advisoryDeviceId}
+        onClose={() => setAdvisoryDeviceId(null)}
       />
     </div>
   );
