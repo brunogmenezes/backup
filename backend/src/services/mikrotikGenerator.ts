@@ -137,7 +137,7 @@ export function generateMikrotikPreConfig(opts: MikrotikPreConfigOptions): {
     lines.push('# ----------------------------------------------------------------------------');
     lines.push(`/interface gre remove [find name="${escapeMikrotikString(greName)}"]`);
     lines.push(
-      `/interface gre add name="${escapeMikrotikString(greName)}" remote-address=${vpsPublicIp}${localAddrPart} keepalive=10s,10 allow-fast-path=no comment="VPN GRE VPS - ${escapeMikrotikString(opts.companyName)}"`
+      `/interface gre add name="${escapeMikrotikString(greName)}" remote-address=${vpsPublicIp}${localAddrPart} allow-fast-path=no comment="VPN GRE VPS - ${escapeMikrotikString(opts.companyName)}"`
     );
     lines.push(
       `/ip address add address=${tunnelIp} interface="${escapeMikrotikString(greName)}" comment="IP Túnel GRE VPS"`
