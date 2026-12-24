@@ -31,6 +31,7 @@ import {
   serializeSshCheckRow,
 } from '../services/sshAuditService';
 import { deployPreConfigViaSsh } from '../services/sshDeployService';
+import { forceDeviceBackup } from '../services/forceBackupService';
 import {
   releaseGreAllocationByDevice,
   syncGreAllocationInIpam,
@@ -490,6 +491,21 @@ devicesRouter.post('/:id/ssh-history/ack', async (req: Request, res: Response) =
     .update({ has_unseen_changes: false });
 
   res.json({ message: 'Alertas de mudança reconhecidos.' });
+});
+
+// POST /api/devices/:id/force-backup (força envio imediato do backup no MikroTik, Huawei ou ZTE)
+devicesRouter.post('/:id/force-backup', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  try {
+    const result = await forceDeviceBackup(id);
+    if (!result) {
+      res.status(404).json({ error: 'Dispositivo não encontrado.' });
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });
 
 // GET /api/devices/:id/backups/latest-download (baixa o último backup em .zip — agrupa .backup + .rsc se forem do mesmo ciclo)

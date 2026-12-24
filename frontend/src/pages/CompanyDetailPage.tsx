@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   MessageSquare,
   ShieldAlert,
+  UploadCloud,
 } from 'lucide-react';
 import { apiDownloadFile, apiFetch } from '../api/client';
 import {
@@ -107,6 +108,7 @@ export const CompanyDetailPage: React.FC = () => {
   const [auditingAll, setAuditingAll] = useState(false);
   const [pingingDeviceId, setPingingDeviceId] = useState<number | null>(null);
   const [downloadingDeviceId, setDownloadingDeviceId] = useState<number | null>(null);
+  const [forcingBackupDeviceId, setForcingBackupDeviceId] = useState<number | null>(null);
   const [toast, setToast] = useState('');
 
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
@@ -200,6 +202,44 @@ export const CompanyDetailPage: React.FC = () => {
       showToast((err as Error).message || 'Nenhum arquivo de backup disponível para download.');
     } finally {
       setDownloadingDeviceId(null);
+    }
+  };
+
+  const handleForceBackup = async (device: Device) => {
+    const proto = device.accessProtocol === 'telnet' ? 'Telnet' : 'SSH';
+    const vendorLower = (device.brand || '').toLowerCase();
+    const actionDesc = vendorLower.includes('huawei')
+      ? 'Será executado o comando "save" via SSH no Huawei VRP para disparar o envio automático para o Pure-FTPd.'
+      : vendorLower.includes('zte')
+        ? `Será executado "write" e upload FTP do arquivo startrun.dat via ${proto} na OLT ZTE.`
+        : 'Será executado o script "/system script run netsolutions-backup" via SSH no MikroTik.';
+
+    const ok = await confirm({
+      title: 'Forçar envio de backup agora',
+      description: actionDesc,
+      targetLabel: `${device.name} · ${device.ipAddress}:${device.sshPort} (${proto})`,
+      targetSublabel: [device.brand, device.model].filter(Boolean).join(' • ') || undefined,
+      note: 'Após o envio, o sistema varre automaticamente o Pure-FTPd para atualizar a data e liberar o download .zip.',
+      confirmLabel: 'Forçar Backup',
+      cancelLabel: 'Cancelar',
+      variant: 'primary',
+      icon: 'send',
+    });
+    if (!ok) return;
+
+    setForcingBackupDeviceId(device.id);
+    try {
+      const res = await apiFetch<{
+        success: boolean;
+        message: string;
+        backupDetected: boolean;
+      }>(`/devices/${device.id}/force-backup`, { method: 'POST' });
+      showToast(res.message);
+      await loadDetail();
+    } catch (err) {
+      showToast(`Erro ao forçar backup: ${(err as Error).message}`);
+    } finally {
+      setForcingBackupDeviceId(null);
     }
   };
 
@@ -493,6 +533,7 @@ export const CompanyDetailPage: React.FC = () => {
                     const bkpStyle = getBackupFreshnessStyle(d.lastBackupAt);
                     const isPinging = pingingDeviceId === d.id;
                     const isDownloading = downloadingDeviceId === d.id;
+                    const isForcingBackup = forcingBackupDeviceId === d.id;
                     const statusTooltip = isPinging
                       ? 'Testando ping...'
                       : d.isOnline === true
@@ -705,7 +746,22 @@ export const CompanyDetailPage: React.FC = () => {
                               <span className="text-[9px] uppercase opacity-70">.zip</span>
                             </button>
                           ) : (
-                            <span className="text-xs text-slate-500">Sem backup</span>
+                            <button
+                              type="button"
+                              onClick={() => handleForceBackup(d)}
+                              disabled={isForcingBackup}
+                              title={`Sem backup ainda — clique para forçar envio via ${
+                                d.accessProtocol === 'telnet' ? 'Telnet' : 'SSH'
+                              } (${d.brand})`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-400 hover:bg-amber-500/20 disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              {isForcingBackup ? (
+                                <RefreshCw className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <UploadCloud className="h-3 w-3" />
+                              )}
+                              <span>{isForcingBackup ? 'Enviando...' : 'Forçar Backup'}</span>
+                            </button>
                           )}
                         </td>
 
