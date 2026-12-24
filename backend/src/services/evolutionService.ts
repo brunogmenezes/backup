@@ -24,6 +24,12 @@ export interface EvolutionConnectionStatus {
   message: string;
 }
 
+export interface EvolutionGroupItem {
+  id: string;
+  subject: string;
+  size: number | null;
+}
+
 function normalizeBaseUrl(raw: string): string {
   let clean = raw.trim().replace(/\/+$/, '');
   if (!clean) return '';
@@ -267,6 +273,63 @@ export async function checkEvolutionConnection(
           : `Não foi possível acessar ${baseUrl}: ${e.message}${e.code ? ` (${e.code})` : ''}`,
     };
   }
+}
+
+export async function fetchEvolutionGroups(): Promise<EvolutionGroupItem[]> {
+  const cfg = await getEvolutionConfig();
+  if (!cfg.baseUrl || !cfg.apiKey || !cfg.instanceName) {
+    throw new Error('Configure a Evolution API antes de listar os grupos.');
+  }
+
+  const url = `${cfg.baseUrl}/group/fetchAllGroups/${encodeURIComponent(cfg.instanceName)}?getParticipants=false`;
+  const res = await evolutionHttpRequest({
+    url,
+    method: 'GET',
+    headers: { apikey: cfg.apiKey },
+    ignoreSslErrors: cfg.ignoreSslErrors,
+    timeoutMs: 15000,
+  });
+
+  if (!res.ok) {
+    const errMsg =
+      (res.json.message as string) ||
+      (res.json.error as string) ||
+      `HTTP ${res.status} ao buscar grupos na Evolution API.`;
+    throw new Error(errMsg);
+  }
+
+  let rawList: unknown = [];
+  try {
+    const parsed = res.raw ? JSON.parse(res.raw) : [];
+    if (Array.isArray(parsed)) {
+      rawList = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      rawList = Array.isArray(obj.groups)
+        ? obj.groups
+        : Array.isArray(obj.data)
+          ? obj.data
+          : [];
+    }
+  } catch {
+    rawList = [];
+  }
+
+  const groups: EvolutionGroupItem[] = [];
+  for (const item of rawList as Array<Record<string, unknown>>) {
+    const id = String(item.id || item.jid || '').trim();
+    if (!id) continue;
+    const subject = String(item.subject || item.name || id).trim();
+    const size =
+      typeof item.size === 'number'
+        ? item.size
+        : Array.isArray(item.participants)
+          ? item.participants.length
+          : null;
+    groups.push({ id, subject, size });
+  }
+
+  return groups.sort((a, b) => a.subject.localeCompare(b.subject, 'pt-BR'));
 }
 
 async function logAlertDelivery(params: {

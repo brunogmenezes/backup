@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { X, RefreshCw, HardDrive, MessageSquare } from 'lucide-react';
+import { X, RefreshCw, HardDrive, MessageSquare, Users } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { Company } from '../types';
+
+interface EvolutionGroupItem {
+  id: string;
+  subject: string;
+  size: number | null;
+}
 
 interface CompanyModalProps {
   open: boolean;
@@ -37,10 +43,16 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
   const [ftpPassword, setFtpPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [groups, setGroups] = useState<EvolutionGroupItem[]>([]);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [groupsError, setGroupsError] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setGroupsError('');
+    setGroupFilter('');
     if (company) {
       setName(company.name);
       setDocument(company.document || '');
@@ -67,6 +79,28 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
   }, [open, company]);
 
   if (!open) return null;
+
+  const handleLoadGroups = async () => {
+    setLoadingGroups(true);
+    setGroupsError('');
+    try {
+      const list = await apiFetch<EvolutionGroupItem[]>('/evolution/groups');
+      setGroups(list);
+      if (list.length === 0) {
+        setGroupsError('Nenhum grupo encontrado nesta instância.');
+      }
+    } catch (err) {
+      setGroupsError((err as Error).message);
+    } finally {
+      setLoadingGroups(false);
+    }
+  };
+
+  const filteredGroups = groups.filter((g) => {
+    if (!groupFilter.trim()) return true;
+    const q = groupFilter.toLowerCase();
+    return g.subject.toLowerCase().includes(q) || g.id.toLowerCase().includes(q);
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,19 +227,66 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-                <MessageSquare className="h-3.5 w-3.5" />
-                ID WhatsApp / Grupo Evolution (Alertas da Empresa)
-              </label>
+            <div className="sm:col-span-2 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  ID WhatsApp / Grupo Evolution (Alertas da Empresa)
+                </label>
+                <button
+                  type="button"
+                  onClick={handleLoadGroups}
+                  disabled={loadingGroups}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                >
+                  {loadingGroups ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Users className="h-3 w-3" />
+                  )}
+                  {loadingGroups ? 'Buscando grupos...' : 'Buscar Grupos WhatsApp'}
+                </button>
+              </div>
               <input
                 type="text"
                 value={alertWhatsappId}
                 onChange={(e) => setAlertWhatsappId(e.target.value)}
-                placeholder="Ex: 120363012345678901@g.us (grupo) ou 5596999999999 (número)"
+                placeholder="Ex: 120363012345678901@g.us (grupo) ou 5599981075765 (número)"
                 className="w-full rounded-lg border border-emerald-500/30 bg-slate-950 px-3.5 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
               />
-              <p className="mt-1 text-[11px] text-slate-500">
+              {groupsError && (
+                <p className="text-[11px] text-rose-300">{groupsError}</p>
+              )}
+              {groups.length > 0 && (
+                <div className="rounded-xl border border-emerald-500/25 bg-slate-950/90 p-2.5 space-y-2">
+                  <input
+                    type="text"
+                    value={groupFilter}
+                    onChange={(e) => setGroupFilter(e.target.value)}
+                    placeholder={`Filtrar entre ${groups.length} grupo(s)...`}
+                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <div className="max-h-36 overflow-y-auto divide-y divide-white/[0.05]">
+                    {filteredGroups.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => {
+                          setAlertWhatsappId(g.id);
+                          setGroups([]);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-emerald-500/10 rounded transition-colors cursor-pointer"
+                      >
+                        <span className="font-medium text-white truncate">{g.subject}</span>
+                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                          {g.id}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">
                 Destino dos alertas automáticos de backup atrasado/sem fazer, queda de comunicação (offline) e mudanças de cenário via SSH.
               </p>
             </div>

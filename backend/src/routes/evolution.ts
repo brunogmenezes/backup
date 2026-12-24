@@ -4,6 +4,7 @@ import { db } from '../db/connection';
 import { requireAuth } from '../middleware/auth';
 import {
   checkEvolutionConnection,
+  fetchEvolutionGroups,
   getEvolutionConfig,
   runOverdueBackupAlerts,
   saveEvolutionConfig,
@@ -88,6 +89,16 @@ evolutionRouter.post('/status', async (req: Request, res: Response) => {
       typeof body.ignoreSslErrors === 'boolean' ? body.ignoreSslErrors : undefined,
   });
   res.json(status);
+});
+
+// GET /api/evolution/groups (busca todos os grupos WhatsApp da instância)
+evolutionRouter.get('/groups', async (_req: Request, res: Response) => {
+  try {
+    const groups = await fetchEvolutionGroups();
+    res.json(groups);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });
 
 // POST /api/evolution/test-message

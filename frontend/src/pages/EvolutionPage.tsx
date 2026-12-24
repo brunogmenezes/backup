@@ -9,7 +9,16 @@ import {
   Bell,
   Eye,
   EyeOff,
+  Users,
+  Copy,
+  Check,
 } from 'lucide-react';
+
+interface EvolutionGroupItem {
+  id: string;
+  subject: string;
+  size: number | null;
+}
 import { apiFetch } from '../api/client';
 
 interface EvolutionConfigResponse {
@@ -89,6 +98,10 @@ export const EvolutionPage: React.FC = () => {
   const [sendingTest, setSendingTest] = useState(false);
   const [runningBackupAlerts, setRunningBackupAlerts] = useState(false);
   const [logs, setLogs] = useState<AlertLogEntry[]>([]);
+  const [groups, setGroups] = useState<EvolutionGroupItem[]>([]);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [groupSearch, setGroupSearch] = useState('');
+  const [copiedGroupId, setCopiedGroupId] = useState('');
 
   const loadAll = async () => {
     const [cfg, logRows] = await Promise.all([
@@ -217,6 +230,32 @@ export const EvolutionPage: React.FC = () => {
       setRunningBackupAlerts(false);
     }
   };
+
+  const handleLoadGroups = async () => {
+    setLoadingGroups(true);
+    setError('');
+    try {
+      const list = await apiFetch<EvolutionGroupItem[]>('/evolution/groups');
+      setGroups(list);
+      setFeedback(`${list.length} grupo(s) WhatsApp carregado(s) da instância.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoadingGroups(false);
+    }
+  };
+
+  const handleCopyGroup = async (id: string) => {
+    await navigator.clipboard.writeText(id);
+    setCopiedGroupId(id);
+    setTimeout(() => setCopiedGroupId(''), 1800);
+  };
+
+  const filteredGroups = groups.filter((g) => {
+    if (!groupSearch.trim()) return true;
+    const q = groupSearch.toLowerCase();
+    return g.subject.toLowerCase().includes(q) || g.id.toLowerCase().includes(q);
+  });
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -507,6 +546,92 @@ export const EvolutionPage: React.FC = () => {
           {sendingTest ? 'Enviando...' : 'Enviar Teste'}
         </button>
       </form>
+
+      {/* WhatsApp Groups Explorer */}
+      <div className="glass-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Users className="h-5 w-5 text-cyan-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Grupos WhatsApp da Instância {groups.length > 0 ? `(${groups.length})` : ''}
+              </h3>
+              <p className="text-xs text-slate-400">
+                Liste os grupos conectados para copiar o ID, testar envio ou definir como padrão.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleLoadGroups}
+            disabled={loadingGroups}
+            className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingGroups ? 'animate-spin' : ''}`} />
+            {loadingGroups ? 'Carregando grupos...' : 'Listar Grupos do WhatsApp'}
+          </button>
+        </div>
+
+        {groups.length > 0 && (
+          <div className="space-y-3">
+            <input
+              type="text"
+              value={groupSearch}
+              onChange={(e) => setGroupSearch(e.target.value)}
+              placeholder="Filtrar grupo por nome ou ID..."
+              className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+            />
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-white/[0.06] divide-y divide-white/[0.05]">
+              {filteredGroups.map((g) => (
+                <div
+                  key={g.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 hover:bg-white/[0.025]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {g.subject}
+                      {g.size !== null && (
+                        <span className="ml-2 text-[10px] font-normal text-slate-500">
+                          {g.size} membros
+                        </span>
+                      )}
+                    </p>
+                    <p className="font-mono text-[11px] text-cyan-300/90">{g.id}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setTestRecipient(g.id)}
+                      className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                    >
+                      Usar no Teste
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDefaultRecipientId(g.id)}
+                      className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.07] cursor-pointer"
+                    >
+                      Definir Padrão
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyGroup(g.id)}
+                      title="Copiar ID"
+                      className="rounded-lg border border-white/[0.08] p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {copiedGroupId === g.id ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Recent Alert Delivery Logs */}
       <div className="glass-panel rounded-2xl overflow-hidden">
