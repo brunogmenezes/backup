@@ -485,27 +485,24 @@ export const CompanyDetailPage: React.FC = () => {
                         key={d.id}
                         className="group hover:bg-white/[0.025] transition-colors"
                       >
-                        {/* Minimalist glowing status dot */}
+                        {/* Clean minimalist status dot */}
                         <td className="px-3 py-3.5 text-center">
                           <button
                             onClick={() => handlePingDevice(d.id)}
                             disabled={isPinging}
                             title={statusTooltip}
                             aria-label={statusTooltip}
-                            className="relative inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/[0.06] transition-colors cursor-pointer"
+                            className="relative inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-slate-800/40 transition-colors cursor-pointer"
                           >
-                            {d.isOnline === true && !isPinging && (
-                              <span className="absolute h-3 w-3 rounded-full bg-emerald-400/40 animate-ping" />
-                            )}
                             <span
-                              className={`relative h-2.5 w-2.5 rounded-full transition-all ${
+                              className={`h-2.5 w-2.5 rounded-full transition-colors ${
                                 isPinging
-                                  ? 'bg-cyan-400 animate-pulse shadow-[0_0_10px_rgba(34,211,238,0.9)]'
+                                  ? 'bg-sky-400 animate-pulse'
                                   : d.isOnline === true
-                                    ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+                                    ? 'bg-emerald-500'
                                     : d.isOnline === false
-                                      ? 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.9)]'
-                                      : 'bg-slate-600'
+                                      ? 'bg-rose-500'
+                                      : 'bg-slate-400'
                               }`}
                             />
                           </button>

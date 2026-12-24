@@ -4,6 +4,7 @@ import { ShieldCheck, Lock, Mail, KeyRound, Copy, Check, Server, ArrowLeft } fro
 import { apiFetch } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { AuthUser } from '../types';
+import { ThemePicker } from '../components/ThemePicker';
 
 type LoginStep = 'credentials' | '2fa_verify' | '2fa_setup';
 
@@ -96,17 +97,19 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-cyan-500/15 blur-3xl" />
+    <div className="min-h-screen flex items-center justify-center p-4 relative">
+      <div className="absolute top-4 right-4">
+        <ThemePicker compact />
+      </div>
 
       <div className="glass-panel relative w-full max-w-md rounded-2xl p-7">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-indigo-600/30 border border-cyan-400/30 text-cyan-300 shadow-[0_0_25px_rgba(34,211,238,0.2)]">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl ns-nav-active border">
             <Server className="h-6 w-6" />
           </div>
           <h1 className="text-xl font-bold tracking-tight text-white">NetSolutions</h1>
           <p className="mt-1 text-xs text-slate-400">
-            NOC • Gestão de Empresas, Dispositivos, GRE & Backups
+            Gestão de Empresas, Dispositivos, GRE & Backups
           </p>
         </div>
 

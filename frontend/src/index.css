@@ -1,16 +1,165 @@
 @import "tailwindcss";
 
+/* ============================================================================
+   DESIGN TOKENS — 3 TEMAS CLEAN (CLARO, CAFÉ, ESCURO) + 6 CORES DE DESTAQUE
+   Sem excesso de neon, foco em legibilidade e conforto visual prolongado.
+   ============================================================================ */
+
+:root,
+html[data-theme="light"] {
+  --ns-bg: #f4f6f9;
+  --ns-sidebar: #ffffff;
+  --ns-surface: #ffffff;
+  --ns-surface-alt: #f8fafc;
+  --ns-input: #ffffff;
+  --ns-border: #e2e8f0;
+  --ns-border-strong: #cbd5e1;
+  --ns-text: #0f172a;
+  --ns-text-secondary: #334155;
+  --ns-text-muted: #64748b;
+  --ns-hover: rgba(15, 23, 42, 0.04);
+  --ns-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ns-scroll-track: #f1f5f9;
+  --ns-scroll-thumb: #cbd5e1;
+  --ns-code-bg: #0f172a;
+  --ns-code-text: #e2e8f0;
+  color-scheme: light;
+}
+
+html[data-theme="coffee"] {
+  --ns-bg: #1b1512;
+  --ns-sidebar: #15100e;
+  --ns-surface: #251d19;
+  --ns-surface-alt: #1f1815;
+  --ns-input: #17120f;
+  --ns-border: #3a2e28;
+  --ns-border-strong: #4e3f37;
+  --ns-text: #f5ebe0;
+  --ns-text-secondary: #dfd0c2;
+  --ns-text-muted: #a69284;
+  --ns-hover: rgba(245, 235, 224, 0.05);
+  --ns-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --ns-scroll-track: #15100e;
+  --ns-scroll-thumb: #4a3b33;
+  --ns-code-bg: #120e0c;
+  --ns-code-text: #efe2d3;
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] {
+  --ns-bg: #0f141c;
+  --ns-sidebar: #121822;
+  --ns-surface: #171e29;
+  --ns-surface-alt: #131923;
+  --ns-input: #0e131b;
+  --ns-border: #252f3f;
+  --ns-border-strong: #334155;
+  --ns-text: #f1f5f9;
+  --ns-text-secondary: #cbd5e1;
+  --ns-text-muted: #8b9bb4;
+  --ns-hover: rgba(255, 255, 255, 0.04);
+  --ns-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --ns-scroll-track: #0f141c;
+  --ns-scroll-thumb: #2c384b;
+  --ns-code-bg: #0b0f16;
+  --ns-code-text: #e2e8f0;
+  color-scheme: dark;
+}
+
+/* Accent Color Palettes */
+:root,
+html[data-accent="blue"] {
+  --ns-accent: #2563eb;
+  --ns-accent-hover: #1d4ed8;
+  --ns-accent-soft: rgba(37, 99, 235, 0.12);
+  --ns-accent-border: rgba(37, 99, 235, 0.32);
+  --ns-accent-text: #2563eb;
+}
+html[data-theme="dark"][data-accent="blue"],
+html[data-theme="coffee"][data-accent="blue"] {
+  --ns-accent: #3b82f6;
+  --ns-accent-hover: #2563eb;
+  --ns-accent-text: #60a5fa;
+}
+
+html[data-accent="emerald"] {
+  --ns-accent: #059669;
+  --ns-accent-hover: #047857;
+  --ns-accent-soft: rgba(5, 150, 105, 0.12);
+  --ns-accent-border: rgba(5, 150, 105, 0.32);
+  --ns-accent-text: #059669;
+}
+html[data-theme="dark"][data-accent="emerald"],
+html[data-theme="coffee"][data-accent="emerald"] {
+  --ns-accent: #10b981;
+  --ns-accent-hover: #059669;
+  --ns-accent-text: #34d399;
+}
+
+html[data-accent="amber"] {
+  --ns-accent: #b45309;
+  --ns-accent-hover: #92400e;
+  --ns-accent-soft: rgba(180, 83, 9, 0.13);
+  --ns-accent-border: rgba(180, 83, 9, 0.35);
+  --ns-accent-text: #b45309;
+}
+html[data-theme="dark"][data-accent="amber"],
+html[data-theme="coffee"][data-accent="amber"] {
+  --ns-accent: #c97a3a;
+  --ns-accent-hover: #b46528;
+  --ns-accent-soft: rgba(201, 122, 58, 0.16);
+  --ns-accent-border: rgba(201, 122, 58, 0.4);
+  --ns-accent-text: #e29d63;
+}
+
+html[data-accent="indigo"] {
+  --ns-accent: #4f46e5;
+  --ns-accent-hover: #4338ca;
+  --ns-accent-soft: rgba(79, 70, 229, 0.12);
+  --ns-accent-border: rgba(79, 70, 229, 0.32);
+  --ns-accent-text: #4f46e5;
+}
+html[data-theme="dark"][data-accent="indigo"],
+html[data-theme="coffee"][data-accent="indigo"] {
+  --ns-accent: #6366f1;
+  --ns-accent-hover: #4f46e5;
+  --ns-accent-text: #818cf8;
+}
+
+html[data-accent="slate"] {
+  --ns-accent: #334155;
+  --ns-accent-hover: #1e293b;
+  --ns-accent-soft: rgba(71, 85, 105, 0.14);
+  --ns-accent-border: rgba(71, 85, 105, 0.35);
+  --ns-accent-text: #334155;
+}
+html[data-theme="dark"][data-accent="slate"],
+html[data-theme="coffee"][data-accent="slate"] {
+  --ns-accent: #64748b;
+  --ns-accent-hover: #475569;
+  --ns-accent-text: #94a3b8;
+}
+
+html[data-accent="rose"] {
+  --ns-accent: #be123c;
+  --ns-accent-hover: #9f1239;
+  --ns-accent-soft: rgba(190, 18, 60, 0.12);
+  --ns-accent-border: rgba(190, 18, 60, 0.32);
+  --ns-accent-text: #be123c;
+}
+html[data-theme="dark"][data-accent="rose"],
+html[data-theme="coffee"][data-accent="rose"] {
+  --ns-accent: #e11d48;
+  --ns-accent-hover: #be123c;
+  --ns-accent-text: #fb7185;
+}
+
 @layer base {
   body {
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #050811;
-    background-image:
-      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(56, 189, 248, 0.09), transparent 65%),
-      radial-gradient(ellipse 50% 40% at 95% 10%, rgba(99, 102, 241, 0.08), transparent 60%),
-      linear-gradient(to right, rgba(148, 163, 184, 0.03) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
-    background-attachment: fixed;
+    background-color: var(--ns-bg);
+    color: var(--ns-text);
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
   code, pre, .font-mono {
@@ -19,10 +168,29 @@
 }
 
 .glass-panel {
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.78) 0%, rgba(9, 14, 28, 0.86) 100%);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 10px 35px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: var(--ns-surface);
+  border: 1px solid var(--ns-border);
+  box-shadow: var(--ns-shadow);
+}
+
+.ns-sidebar {
+  background: var(--ns-sidebar);
+  border-color: var(--ns-border);
+}
+
+.ns-btn-accent {
+  background: var(--ns-accent);
+  color: #ffffff !important;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.ns-btn-accent:hover {
+  background: var(--ns-accent-hover);
+}
+
+.ns-nav-active {
+  background: var(--ns-accent-soft);
+  color: var(--ns-accent-text) !important;
+  border-color: var(--ns-accent-border) !important;
 }
 
 /* Masks secret inputs without using type="password", preventing Chrome password-manager autofill pollution */
@@ -31,20 +199,249 @@
   text-security: disc;
 }
 
+/* ============================================================================
+   THEME ADAPTATION LAYER — Harmonizes all pages, tables & modals seamlessly
+   across Light, Coffee and Clean Dark themes without neon clutter
+   ============================================================================ */
+
+/* Strip harsh neon box-shadows globally */
+[class*="shadow-\[0_0_"] {
+  box-shadow: none !important;
+}
+
+/* Map primary gradient buttons to the user's chosen accent color */
+.bg-gradient-to-r.from-cyan-500,
+.bg-gradient-to-r.from-emerald-500,
+.bg-indigo-600 {
+  background-image: none !important;
+  background-color: var(--ns-accent) !important;
+  color: #ffffff !important;
+}
+.bg-gradient-to-r.from-cyan-500:hover,
+.bg-gradient-to-r.from-emerald-500:hover,
+.bg-indigo-600:hover {
+  background-color: var(--ns-accent-hover) !important;
+}
+
+/* Keep solid semantic buttons crisp white text in all themes */
+.bg-emerald-600,
+.bg-cyan-600,
+.bg-rose-600 {
+  color: #ffffff !important;
+}
+
+/* --- COFFEE & CLEAN DARK SURFACE MAPPING --- */
+html[data-theme="coffee"] .bg-slate-950,
+html[data-theme="coffee"] .bg-slate-950\/60,
+html[data-theme="coffee"] .bg-slate-950\/70,
+html[data-theme="coffee"] .bg-slate-950\/90,
+html[data-theme="dark"] .bg-slate-950,
+html[data-theme="dark"] .bg-slate-950\/60,
+html[data-theme="dark"] .bg-slate-950\/70,
+html[data-theme="dark"] .bg-slate-950\/90 {
+  background-color: var(--ns-input) !important;
+}
+
+html[data-theme="coffee"] .bg-slate-900,
+html[data-theme="coffee"] .bg-slate-900\/70,
+html[data-theme="coffee"] .bg-slate-900\/90,
+html[data-theme="dark"] .bg-slate-900,
+html[data-theme="dark"] .bg-slate-900\/70,
+html[data-theme="dark"] .bg-slate-900\/90 {
+  background-color: var(--ns-surface) !important;
+}
+
+html[data-theme="coffee"] .border-slate-800,
+html[data-theme="coffee"] .border-slate-700,
+html[data-theme="coffee"] [class*="border-white\/"],
+html[data-theme="dark"] .border-slate-800,
+html[data-theme="dark"] .border-slate-700,
+html[data-theme="dark"] [class*="border-white\/"] {
+  border-color: var(--ns-border) !important;
+}
+
+html[data-theme="coffee"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="coffee"] [class*="divide-white\/"] > :not([hidden]) ~ :not([hidden]),
+html[data-theme="dark"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="dark"] [class*="divide-white\/"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--ns-border) !important;
+}
+
+html[data-theme="coffee"] .text-white {
+  color: var(--ns-text) !important;
+}
+html[data-theme="coffee"] .text-slate-100,
+html[data-theme="coffee"] .text-slate-200,
+html[data-theme="coffee"] .text-slate-300 {
+  color: var(--ns-text-secondary) !important;
+}
+html[data-theme="coffee"] .text-slate-400,
+html[data-theme="coffee"] .text-slate-500 {
+  color: var(--ns-text-muted) !important;
+}
+html[data-theme="coffee"] .bg-slate-800 {
+  background-color: #322722 !important;
+}
+
+/* --- LIGHT THEME COMPLETE MAPPING --- */
+html[data-theme="light"] .bg-slate-950,
+html[data-theme="light"] .bg-slate-950\/40,
+html[data-theme="light"] .bg-slate-950\/60,
+html[data-theme="light"] .bg-slate-950\/70,
+html[data-theme="light"] .bg-slate-950\/80,
+html[data-theme="light"] .bg-slate-950\/90 {
+  background-color: var(--ns-surface-alt) !important;
+}
+
+html[data-theme="light"] .bg-slate-900,
+html[data-theme="light"] .bg-slate-900\/50,
+html[data-theme="light"] .bg-slate-900\/60,
+html[data-theme="light"] .bg-slate-900\/70,
+html[data-theme="light"] .bg-slate-900\/90 {
+  background-color: var(--ns-surface) !important;
+}
+
+html[data-theme="light"] .bg-slate-800,
+html[data-theme="light"] .bg-slate-800\/70 {
+  background-color: #eef2f6 !important;
+}
+html[data-theme="light"] .hover\:bg-slate-800:hover,
+html[data-theme="light"] .hover\:bg-slate-700:hover,
+html[data-theme="light"] [class*="hover:bg-white\/"]:hover,
+html[data-theme="light"] .hover\:bg-slate-800\/30:hover,
+html[data-theme="light"] .hover\:bg-slate-800\/40:hover {
+  background-color: #f1f5f9 !important;
+}
+
+html[data-theme="light"] [class*="bg-white\/"] {
+  background-color: #f8fafc !important;
+}
+
+html[data-theme="light"] .bg-indigo-950\/20,
+html[data-theme="light"] .bg-indigo-950\/30 {
+  background-color: var(--ns-accent-soft) !important;
+}
+html[data-theme="light"] .bg-cyan-950\/30 {
+  background-color: #ecfeff !important;
+}
+html[data-theme="light"] .bg-rose-950\/20,
+html[data-theme="light"] .bg-rose-950\/40 {
+  background-color: #fff1f2 !important;
+}
+html[data-theme="light"] .bg-emerald-950\/20 {
+  background-color: #ecfdf5 !important;
+}
+
+html[data-theme="light"] .border-slate-800,
+html[data-theme="light"] .border-slate-700,
+html[data-theme="light"] [class*="border-white\/"] {
+  border-color: var(--ns-border) !important;
+}
+html[data-theme="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] [class*="divide-white\/"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--ns-border) !important;
+}
+
+html[data-theme="light"] .text-white {
+  color: #0f172a !important;
+}
+html[data-theme="light"] .text-slate-100,
+html[data-theme="light"] .text-slate-200 {
+  color: #1e293b !important;
+}
+html[data-theme="light"] .text-slate-300 {
+  color: #334155 !important;
+}
+html[data-theme="light"] .text-slate-400 {
+  color: #64748b !important;
+}
+html[data-theme="light"] .text-slate-500 {
+  color: #64748b !important;
+}
+html[data-theme="light"] .hover\:text-white:hover {
+  color: #0f172a !important;
+}
+
+/* Readable semantic accent texts in Light Theme */
+html[data-theme="light"] .text-cyan-300,
+html[data-theme="light"] .text-cyan-400,
+html[data-theme="light"] .text-cyan-200 {
+  color: #0e7490 !important;
+}
+html[data-theme="light"] .text-indigo-300,
+html[data-theme="light"] .text-indigo-400,
+html[data-theme="light"] .text-indigo-200 {
+  color: var(--ns-accent-text) !important;
+}
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-400,
+html[data-theme="light"] .text-emerald-200 {
+  color: #047857 !important;
+}
+html[data-theme="light"] .text-amber-300,
+html[data-theme="light"] .text-amber-400,
+html[data-theme="light"] .text-amber-200 {
+  color: #b45309 !important;
+}
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-400,
+html[data-theme="light"] .text-rose-200 {
+  color: #be123c !important;
+}
+
+/* Re-enforce white text on solid accent buttons in Light Theme */
+html[data-theme="light"] .ns-btn-accent,
+html[data-theme="light"] .bg-gradient-to-r.from-cyan-500,
+html[data-theme="light"] .bg-gradient-to-r.from-emerald-500,
+html[data-theme="light"] .bg-indigo-600,
+html[data-theme="light"] .bg-emerald-600,
+html[data-theme="light"] .bg-cyan-600,
+html[data-theme="light"] .bg-rose-600 {
+  color: #ffffff !important;
+}
+html[data-theme="light"] .bg-gradient-to-r.from-cyan-500 *,
+html[data-theme="light"] .bg-gradient-to-r.from-emerald-500 *,
+html[data-theme="light"] .bg-indigo-600 *,
+html[data-theme="light"] .bg-emerald-600 *,
+html[data-theme="light"] .bg-cyan-600 * {
+  color: #ffffff !important;
+}
+
+/* Keep <pre> script previews crisp dark terminal style in all themes */
+pre {
+  background-color: var(--ns-code-bg) !important;
+  color: var(--ns-code-text) !important;
+  border-color: var(--ns-border) !important;
+}
+
+/* Clean inputs */
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Active tab indicator follows chosen accent */
+.border-cyan-400 {
+  border-color: var(--ns-accent) !important;
+}
+
+/* Scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
-
 ::-webkit-scrollbar-track {
-  background: #060a14;
+  background: var(--ns-scroll-track);
 }
-
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: var(--ns-scroll-thumb);
   border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #334155;
 }
