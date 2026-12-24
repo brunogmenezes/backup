@@ -66,12 +66,26 @@ export function getPureFtpConfigSummary() {
   };
 }
 
+function tryChownPureFtpDir(dirPath: string): void {
+  if (!env.pureFtp.enabled) return;
+  try {
+    const uid = Number(env.pureFtp.defaultUid);
+    const gid = Number(env.pureFtp.defaultGid);
+    if (!Number.isNaN(uid) && !Number.isNaN(gid)) {
+      fs.chownSync(dirPath, uid, gid);
+    }
+  } catch {
+    // ignore if running without root/chown capability
+  }
+}
+
 export function ensureLocalBackupDir(folderName: string): string {
   const safeSlug = folderName.replace(/[^a-zA-Z0-9_-]/g, '_');
   const fullPath = path.resolve(env.backup.storagePath, safeSlug);
   if (!fs.existsSync(fullPath)) {
     fs.mkdirSync(fullPath, { recursive: true });
   }
+  tryChownPureFtpDir(fullPath);
   return fullPath;
 }
 
@@ -255,16 +269,12 @@ export async function upsertPureFtpUser(params: {
     );
   }
 
-  // Try creating the FTP target directory on VPS with exact Pure-FTPd UID/GID (e.g. 2001:2001)
+  // Always ensure the FTP target directory exists and is owned by Pure-FTPd UID/GID (e.g. 2001:2001)
   try {
     if (!fs.existsSync(directory)) {
       fs.mkdirSync(directory, { recursive: true });
-      const uid = Number(env.pureFtp.defaultUid);
-      const gid = Number(env.pureFtp.defaultGid);
-      if (!Number.isNaN(uid) && !Number.isNaN(gid)) {
-        fs.chownSync(directory, uid, gid);
-      }
     }
+    tryChownPureFtpDir(directory);
   } catch {
     // On VPS, pure-ftpd -j (CreateHomeDir) also creates home dir automatically on first login
   }
