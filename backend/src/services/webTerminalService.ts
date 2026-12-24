@@ -561,6 +561,11 @@ export function attachWebTerminalServer(server: http.Server): void {
       }
 
       if (!authenticated) {
+        if (msg.type === 'resize' && msg.cols && msg.rows) {
+          termSize.cols = Math.max(40, Math.min(300, Math.floor(msg.cols)));
+          termSize.rows = Math.max(12, Math.min(120, Math.floor(msg.rows)));
+          return;
+        }
         if (msg.type !== 'auth' || !msg.token || !msg.deviceId) {
           safeSend(ws, { type: 'error', message: 'Autenticação necessária.' });
           ws.close();

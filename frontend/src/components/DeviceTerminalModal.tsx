@@ -91,11 +91,13 @@ export const DeviceTerminalModal: React.FC<DeviceTerminalModalProps> = ({
     termRef.current = term;
     fitRef.current = fitAddon;
 
+    let authSent = false;
+
     // Fit once layout settles
-    const fitNow = () => {
+    const fitNow = (sendResize = true) => {
       try {
         fitAddon.fit();
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
+        if (sendResize && authSent && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
             JSON.stringify({
               type: 'resize',
@@ -129,7 +131,7 @@ export const DeviceTerminalModal: React.FC<DeviceTerminalModalProps> = ({
     wsRef.current = ws;
 
     ws.onopen = () => {
-      fitNow();
+      fitNow(false);
       ws.send(
         JSON.stringify({
           type: 'auth',
@@ -139,6 +141,7 @@ export const DeviceTerminalModal: React.FC<DeviceTerminalModalProps> = ({
           rows: term.rows || 34,
         })
       );
+      authSent = true;
     };
 
     ws.onmessage = (event) => {
