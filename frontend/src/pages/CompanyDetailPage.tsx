@@ -109,6 +109,13 @@ export const CompanyDetailPage: React.FC = () => {
   const [pingingDeviceId, setPingingDeviceId] = useState<number | null>(null);
   const [downloadingDeviceId, setDownloadingDeviceId] = useState<number | null>(null);
   const [forcingBackupDeviceId, setForcingBackupDeviceId] = useState<number | null>(null);
+  const [forceBackupLog, setForceBackupLog] = useState<{
+    deviceName: string;
+    success: boolean;
+    backupDetected: boolean;
+    message: string;
+    output: string;
+  } | null>(null);
   const [toast, setToast] = useState('');
 
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
@@ -228,16 +235,33 @@ export const CompanyDetailPage: React.FC = () => {
     if (!ok) return;
 
     setForcingBackupDeviceId(device.id);
+    setForceBackupLog(null);
     try {
       const res = await apiFetch<{
         success: boolean;
         message: string;
+        output: string;
         backupDetected: boolean;
       }>(`/devices/${device.id}/force-backup`, { method: 'POST' });
       showToast(res.message);
+      setForceBackupLog({
+        deviceName: device.name,
+        success: res.success,
+        backupDetected: res.backupDetected,
+        message: res.message,
+        output: res.output || '',
+      });
       await loadDetail();
     } catch (err) {
-      showToast(`Erro ao forçar backup: ${(err as Error).message}`);
+      const msg = (err as Error).message;
+      showToast(`Erro ao forçar backup: ${msg}`);
+      setForceBackupLog({
+        deviceName: device.name,
+        success: false,
+        backupDetected: false,
+        message: msg,
+        output: '',
+      });
     } finally {
       setForcingBackupDeviceId(null);
     }
@@ -360,6 +384,44 @@ export const CompanyDetailPage: React.FC = () => {
       {toast && (
         <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-200">
           {toast}
+        </div>
+      )}
+
+      {forceBackupLog && (
+        <div
+          className={`rounded-2xl border p-4 space-y-2.5 text-xs ${
+            forceBackupLog.backupDetected
+              ? 'border-emerald-500/35 bg-emerald-500/[0.07]'
+              : forceBackupLog.success
+                ? 'border-amber-500/35 bg-amber-500/[0.07]'
+                : 'border-rose-500/35 bg-rose-500/[0.07]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold text-white">
+                Forçar Backup — {forceBackupLog.deviceName}
+              </p>
+              <p className="mt-0.5 text-slate-300">{forceBackupLog.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setForceBackupLog(null)}
+              className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800 cursor-pointer"
+            >
+              Fechar
+            </button>
+          </div>
+          {forceBackupLog.output && (
+            <details open={!forceBackupLog.backupDetected}>
+              <summary className="cursor-pointer font-medium text-indigo-400 hover:underline">
+                Ver saída do terminal
+              </summary>
+              <pre className="mt-2 max-h-56 overflow-auto rounded-xl border border-slate-800 p-3 font-mono text-[11px] whitespace-pre-wrap">
+                {forceBackupLog.output}
+              </pre>
+            </details>
+          )}
         </div>
       )}
 

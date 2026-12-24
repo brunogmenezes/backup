@@ -31,7 +31,10 @@ import {
   serializeSshCheckRow,
 } from '../services/sshAuditService';
 import { deployPreConfigViaSsh } from '../services/sshDeployService';
-import { forceDeviceBackup } from '../services/forceBackupService';
+import {
+  forceDeviceBackup,
+  resolveVpsSourceIpForHost,
+} from '../services/forceBackupService';
 import {
   releaseGreAllocationByDevice,
   syncGreAllocationInIpam,
@@ -633,8 +636,14 @@ devicesRouter.post('/:id/mikrotik-preconfig', async (req: Request, res: Response
 
   const includeGreVpn = body.includeGreVpn ?? Boolean(device.has_gre_vpn);
   const vpsGreIpOnly = greVpsTunnelIp ? String(greVpsTunnelIp).split('/')[0].trim() : '';
+  const kernelSrcIp =
+    !vpsGreIpOnly && device.ip_address
+      ? await resolveVpsSourceIpForHost(String(device.ip_address))
+      : null;
   const defaultFtpHost =
-    includeGreVpn && vpsGreIpOnly ? vpsGreIpOnly : env.pureFtp.serverHost;
+    includeGreVpn && vpsGreIpOnly
+      ? vpsGreIpOnly
+      : kernelSrcIp || env.pureFtp.serverHost;
 
   const isHuawei = String(device.brand || '').toLowerCase().includes('huawei');
   const isZte = String(device.brand || '').toLowerCase().includes('zte');

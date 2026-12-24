@@ -1,12 +1,35 @@
 import fs from 'fs';
 import net from 'net';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { Client, ConnectConfig } from 'ssh2';
 import { db } from '../db/connection';
 import { env } from '../config/env';
 import { decryptSecret } from '../utils/crypto';
 import { resolveCompanyBackupDir, scanBackups } from './backupScannerService';
 import { sanitizeZteFolderName } from './zteGenerator';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Asks the Linux kernel (`ip route get <host>`) which exact local source IP
+ * on the VPS reaches <host> (e.g. `172.16.205.4` via `virtualnet03` for `172.16.70.6`).
+ */
+export async function resolveVpsSourceIpForHost(host: string): Promise<string | null> {
+  const clean = host.trim();
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) return null;
+  try {
+    const { stdout } = await execFileAsync('ip', ['route', 'get', clean], {
+      env: { ...process.env, PATH: '/usr/local/sbin:/usr/sbin:/sbin:/usr/bin:/bin' },
+      timeout: 2500,
+    });
+    const m = stdout.match(/\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})\b/);
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface ForceBackupResult {
   success: boolean;
@@ -430,18 +453,33 @@ function runZteForceBackupTelnet(params: {
       writeLine('write');
       await waitPrompt(writeStart, 8000);
 
-      // 2. Primary ZTE C300/C320 upload syntax
-      const cmd1 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
+      // 2. Primary ZTE C300/C320 V2.1.0 upload syntax
+      const cmd1 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
       const up1Start = buffer.length;
       writeLine(cmd1);
       let upOut = await waitPrompt(up1Start, 14000);
 
-      // 3. Fallback syntax for alternate ZTE C300 firmware (file upload cfg-startup ...)
+      // 3. Fallback syntax A (upload cfg startrun.dat ...)
       if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
-        const cmd2 = `file upload cfg-startup startrun.dat ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
+        const cmd2 = `upload cfg startrun.dat destfilename ${params.destFileName} ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`;
         const up2Start = buffer.length;
         writeLine(cmd2);
         upOut = await waitPrompt(up2Start, 14000);
+      }
+
+      // 4. Fallback syntax B (file-server manual-backup + manual-backup cfg)
+      if (/(%Error\s+20202|Invalid input|Unrecognized)/i.test(upOut)) {
+        const up3Start = buffer.length;
+        writeLine('configure terminal');
+        await sleep(350);
+        writeLine(
+          `file-server manual-backup cfg server-index 1 ftp ipaddress ${params.ftpHost} path ${params.ftpSubdir} user ${params.ftpUser} password ${params.ftpPassword}`
+        );
+        await sleep(500);
+        writeLine('end');
+        await sleep(350);
+        writeLine('manual-backup cfg');
+        upOut = await waitPrompt(up3Start, 14000);
       }
 
       try {
@@ -450,12 +488,12 @@ function runZteForceBackupTelnet(params: {
         // ignore
       }
 
-      const failed = /(%Error|fail|failed|error|cannot|unable)/i.test(upOut);
+      const failed = /(%Error|fail|failed|error|cannot|unable|timeout)/i.test(upOut);
       finish(undefined, {
         success: !failed,
         message: failed
-          ? 'A OLT ZTE reportou erro ao enviar o backup via FTP. Verifique a saída.'
-          : 'Backup da OLT ZTE salvo e enviado via FTP com sucesso!',
+          ? `A OLT ZTE reportou erro ao enviar o backup para ${params.ftpHost}. Veja a saída do terminal.`
+          : `Comando de backup enviado na OLT ZTE apontando para ${params.ftpHost}.`,
         output: buffer.trim(),
       });
     };
@@ -542,18 +580,27 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
       ? String(device.gre_tunnel_ip).split('/')[0].trim()
       : '';
 
-  // Resolve FTP host/creds (needed for ZTE immediate upload)
+  // Resolve exact FTP host on VPS:
+  // 1) Device's own GRE VPS IP
+  // 2) Linux kernel routing table (`ip route get <deviceIp>` -> exact `src` tunnel IP, e.g. 172.16.205.4!)
+  // 3) Company GRE device fallback
+  // 4) VPS public IP
   let ftpHost = env.pureFtp.serverHost;
   if (Boolean(device.has_gre_vpn) && device.gre_vps_tunnel_ip) {
     ftpHost = String(device.gre_vps_tunnel_ip).split('/')[0].trim();
-  } else if (isPrivateIp(primaryHost)) {
-    const companyGreDevice = await db('devices')
-      .where({ company_id: company.id, has_gre_vpn: true })
-      .whereNotNull('gre_vps_tunnel_ip')
-      .andWhere('gre_vps_tunnel_ip', '!=', '')
-      .first();
-    if (companyGreDevice?.gre_vps_tunnel_ip) {
-      ftpHost = String(companyGreDevice.gre_vps_tunnel_ip).split('/')[0].trim();
+  } else {
+    const kernelSrc = await resolveVpsSourceIpForHost(primaryHost);
+    if (kernelSrc) {
+      ftpHost = kernelSrc;
+    } else if (isPrivateIp(primaryHost)) {
+      const companyGreDevice = await db('devices')
+        .where({ company_id: company.id, has_gre_vpn: true })
+        .whereNotNull('gre_vps_tunnel_ip')
+        .andWhere('gre_vps_tunnel_ip', '!=', '')
+        .first();
+      if (companyGreDevice?.gre_vps_tunnel_ip) {
+        ftpHost = String(companyGreDevice.gre_vps_tunnel_ip).split('/')[0].trim();
+      }
     }
   }
 
@@ -647,13 +694,15 @@ export async function forceDeviceBackup(deviceId: number): Promise<ForceBackupRe
   const backupDetected = Boolean(refreshed?.last_backup_at);
 
   return {
-    success: execResult.success,
+    success: execResult.success && (backupDetected || vendor === 'huawei'),
     vendor,
     protocol,
     targetHost: usedHost,
     message: backupDetected
-      ? `${execResult.message} Arquivo detectado no servidor FTP!`
-      : execResult.message,
+      ? `Backup concluído e arquivo detectado no Pure-FTPd (${refreshed.last_backup_file})!`
+      : execResult.success
+        ? `${execResult.message} Aguardando arquivo chegar na pasta FTP (verifique a saída do terminal abaixo).`
+        : execResult.message,
     output: execResult.output,
     backupDetected,
     lastBackupAt: refreshed?.last_backup_at || null,
