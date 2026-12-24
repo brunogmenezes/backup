@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from 'express';
+import http from 'http';
 import cors from 'cors';
 import helmet from 'helmet';
 import fs from 'fs';
@@ -20,6 +21,7 @@ import { auditAllDevicesViaSsh } from './services/sshAuditService';
 import { runOverdueBackupAlerts } from './services/evolutionService';
 import { runBackupRetentionCleanup } from './services/backupRetentionService';
 import { syncMikrotikChangelogs } from './services/mikrotikAdvisoryService';
+import { attachWebTerminalServer } from './services/webTerminalService';
 
 async function bootstrap() {
   await runMigrations();
@@ -133,9 +135,12 @@ async function bootstrap() {
     );
   }, 6 * 60 * 60 * 1000);
 
-  app.listen(env.port, () => {
+  const httpServer = http.createServer(app);
+  attachWebTerminalServer(httpServer);
+
+  httpServer.listen(env.port, () => {
     console.log(
-      `[NetSolutions] API rodando em http://localhost:${env.port} (DB: ${env.db.client}, Pure-FTPd: ${env.pureFtp.enabled ? 'MySQL' : 'Local'})`
+      `[NetSolutions] API + WebTerminal rodando em http://localhost:${env.port} (DB: ${env.db.client}, Pure-FTPd: ${env.pureFtp.enabled ? 'MySQL' : 'Local'})`
     );
   });
 }

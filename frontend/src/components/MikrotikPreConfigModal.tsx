@@ -4,7 +4,7 @@ import {
   Copy,
   Check,
   Download,
-  Terminal,
+  FileCode2,
   RefreshCw,
   Server,
   Send,
@@ -297,7 +297,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-              <Terminal className="h-5 w-5" />
+              <FileCode2 className="h-5 w-5" />
             </div>
             <div>
               <h2 className="text-base font-semibold text-white">
@@ -568,7 +568,7 @@ export const MikrotikPreConfigModal: React.FC<MikrotikPreConfigModalProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Terminal className="h-3.5 w-3.5" />
+                  <FileCode2 className="h-3.5 w-3.5" />
                   {isHuawei ? 'Lado Huawei (VRP)' : 'Lado MikroTik (.rsc)'}
                 </button>
                 <button

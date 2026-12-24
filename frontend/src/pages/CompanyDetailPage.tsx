@@ -5,6 +5,7 @@ import {
   Plus,
   RefreshCw,
   Terminal,
+  FileCode2,
   Edit2,
   Trash2,
   Eye,
@@ -34,6 +35,7 @@ import { DeviceModal } from '../components/DeviceModal';
 import { MikrotikPreConfigModal } from '../components/MikrotikPreConfigModal';
 import { DeviceHistoryModal } from '../components/DeviceHistoryModal';
 import { RouterOsAdvisoryModal } from '../components/RouterOsAdvisoryModal';
+import { DeviceTerminalModal } from '../components/DeviceTerminalModal';
 import { useConfirm } from '../context/ConfirmContext';
 
 interface CompanyDetailResponse {
@@ -121,6 +123,7 @@ export const CompanyDetailPage: React.FC = () => {
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [preConfigDevice, setPreConfigDevice] = useState<Device | null>(null);
+  const [terminalDevice, setTerminalDevice] = useState<Device | null>(null);
   const [historyDevice, setHistoryDevice] = useState<Device | null>(null);
   const [advisoryDeviceId, setAdvisoryDeviceId] = useState<number | null>(null);
 
@@ -849,11 +852,20 @@ export const CompanyDetailPage: React.FC = () => {
                               )}
                             </button>
                             <button
-                              onClick={() => setPreConfigDevice(d)}
-                              title="Pré-Config (MikroTik / Huawei / GRE VPS)"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-cyan-500/15 hover:text-cyan-300 transition-colors cursor-pointer"
+                              onClick={() => setTerminalDevice(d)}
+                              title={`Abrir Terminal ${
+                                d.accessProtocol === 'telnet' ? 'Telnet' : 'SSH'
+                              } (${d.ipAddress}:${d.sshPort})`}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-500/15 hover:text-emerald-400 transition-colors cursor-pointer"
                             >
                               <Terminal className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => setPreConfigDevice(d)}
+                              title="Pré-Config (MikroTik / Huawei / ZTE / GRE VPS)"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-500/15 hover:text-indigo-400 transition-colors cursor-pointer"
+                            >
+                              <FileCode2 className="h-4 w-4" />
                             </button>
                             <button
                               onClick={() => {
@@ -970,6 +982,12 @@ export const CompanyDetailPage: React.FC = () => {
       <RouterOsAdvisoryModal
         deviceId={advisoryDeviceId}
         onClose={() => setAdvisoryDeviceId(null)}
+      />
+
+      <DeviceTerminalModal
+        device={terminalDevice}
+        companyName={company.name}
+        onClose={() => setTerminalDevice(null)}
       />
     </div>
   );
